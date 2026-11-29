@@ -1771,6 +1771,276 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.'**
   String get settingsIndexerProxyHint;
+
+  /// No description provided for @settingsMetadataSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata (TMDB + OMDb)'**
+  String get settingsMetadataSectionTitle;
+
+  /// No description provided for @settingsMetadataSectionSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show posters, ratings and genres on search results. Keys are stored only in this device\'s secure storage.'**
+  String get settingsMetadataSectionSubtitle;
+
+  /// No description provided for @settingsMetadataTmdbLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB API key'**
+  String get settingsMetadataTmdbLabel;
+
+  /// No description provided for @settingsMetadataOmdbLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'OMDb API key (optional)'**
+  String get settingsMetadataOmdbLabel;
+
+  /// No description provided for @settingsMetadataEnabledLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable metadata'**
+  String get settingsMetadataEnabledLabel;
+
+  /// No description provided for @settingsMetadataSaveLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Save metadata settings'**
+  String get settingsMetadataSaveLabel;
+
+  /// No description provided for @metadataDetailsTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get metadataDetailsTooltip;
+
+  /// No description provided for @metadataOverviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Overview'**
+  String get metadataOverviewTitle;
+
+  /// No description provided for @metadataDirectorLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Director'**
+  String get metadataDirectorLabel;
+
+  /// No description provided for @metadataCastLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast'**
+  String get metadataCastLabel;
+
+  /// No description provided for @metadataRuntimeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Runtime'**
+  String get metadataRuntimeLabel;
+
+  /// No description provided for @metadataMinutesShort.
+  ///
+  /// In en, this message translates to:
+  /// **'min'**
+  String get metadataMinutesShort;
+
+  /// No description provided for @catalogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog'**
+  String get catalogTitle;
+
+  /// No description provided for @catalogCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog'**
+  String get catalogCardTitle;
+
+  /// No description provided for @catalogCardHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse TMDB, track movies and series, and jump straight into an indexer search.'**
+  String get catalogCardHint;
+
+  /// No description provided for @catalogMoviesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies'**
+  String get catalogMoviesTab;
+
+  /// No description provided for @catalogSeriesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Series'**
+  String get catalogSeriesTab;
+
+  /// No description provided for @catalogLibraryTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get catalogLibraryTab;
+
+  /// No description provided for @catalogSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search TMDB…'**
+  String get catalogSearchHint;
+
+  /// No description provided for @catalogNeedsKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a TMDB API key in Settings to browse the catalog.'**
+  String get catalogNeedsKey;
+
+  /// No description provided for @catalogOpenSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get catalogOpenSettings;
+
+  /// No description provided for @catalogEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to show here.'**
+  String get catalogEmpty;
+
+  /// No description provided for @catalogShelfTrending.
+  ///
+  /// In en, this message translates to:
+  /// **'Trending this week'**
+  String get catalogShelfTrending;
+
+  /// No description provided for @catalogShelfPopular.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular'**
+  String get catalogShelfPopular;
+
+  /// No description provided for @catalogShelfTopRated.
+  ///
+  /// In en, this message translates to:
+  /// **'Top rated'**
+  String get catalogShelfTopRated;
+
+  /// No description provided for @catalogShelfNowPlaying.
+  ///
+  /// In en, this message translates to:
+  /// **'In theatres'**
+  String get catalogShelfNowPlaying;
+
+  /// No description provided for @catalogShelfUpcoming.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get catalogShelfUpcoming;
+
+  /// No description provided for @catalogShelfAiringToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Airing today'**
+  String get catalogShelfAiringToday;
+
+  /// No description provided for @catalogShelfOnTheAir.
+  ///
+  /// In en, this message translates to:
+  /// **'On the air'**
+  String get catalogShelfOnTheAir;
+
+  /// No description provided for @catalogSearchIndexerTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Search the indexer'**
+  String get catalogSearchIndexerTooltip;
+
+  /// No description provided for @catalogTrackLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Track'**
+  String get catalogTrackLabel;
+
+  /// No description provided for @catalogUntrackLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Untrack'**
+  String get catalogUntrackLabel;
+
+  /// No description provided for @catalogWatchedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched'**
+  String get catalogWatchedLabel;
+
+  /// No description provided for @catalogUnwatchedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Not watched'**
+  String get catalogUnwatchedLabel;
+
+  /// No description provided for @catalogSeasonsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Seasons'**
+  String get catalogSeasonsTitle;
+
+  /// No description provided for @catalogOriginalTitleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Original title'**
+  String get catalogOriginalTitleLabel;
+
+  /// No description provided for @catalogLibraryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing tracked yet. Open a movie or series and tap Track.'**
+  String get catalogLibraryEmpty;
+
+  /// No description provided for @catalogRemoveTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from library'**
+  String get catalogRemoveTooltip;
+
+  /// No description provided for @catalogWatchedEpisodesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} episodes watched'**
+  String catalogWatchedEpisodesCount(int count);
+
+  /// No description provided for @catalogEpisodesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} episodes'**
+  String catalogEpisodesCount(int count);
+
+  /// No description provided for @catalogTrailerLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Trailer'**
+  String get catalogTrailerLabel;
+
+  /// No description provided for @catalogCastTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast'**
+  String get catalogCastTitle;
+
+  /// No description provided for @catalogTrailerLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing trailer…'**
+  String get catalogTrailerLoading;
+
+  /// No description provided for @catalogTrailerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Trailer could not be played here.'**
+  String get catalogTrailerUnavailable;
+
+  /// No description provided for @catalogOpenInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in browser'**
+  String get catalogOpenInBrowser;
 }
 
 class _AppLocalizationsDelegate
