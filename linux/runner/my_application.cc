@@ -57,6 +57,13 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
+  // Impeller açık (varsayılan). media_kit_video'nun Linux video çıkışı
+  // Flutter 3.38+ ile donanım hızlandırmasını kaybediyordu (media-kit#1404:
+  // platform iş parçacığında geçerli EGL bağlamı yok → S/W rendering).
+  // Çözüm artık eklenti tarafında: vendor/media_kit_video, media-kit PR
+  // #1466'nın izole EGL bağlamı yamasını taşıyor, Impeller ile birlikte
+  // çalışıyor. Impeller'ı kapatmak arayüzde siyah kare/yenilenmeme
+  // sorunlarına yol açtığı için burada zorlanmıyor.
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;

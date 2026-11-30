@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../metadata/metadata_service.dart';
+import '../metadata/metadata_widgets.dart';
 import '../player/playback_tabs.dart';
 import '../settings/indexer_settings.dart';
 import '../settings/provider_settings.dart';
@@ -69,6 +71,7 @@ class SearchScreen extends StatefulWidget {
     this.providerStore,
     this.healthFn,
     this.historyStore,
+    this.initialQuery,
   });
 
   /// Testlerde sahte depo enjekte edebilmek için; null ise gerçek depo kullanılır.
@@ -102,6 +105,10 @@ class SearchScreen extends StatefulWidget {
   /// Son/kayıtlı aramalar için; null ise gerçek depo kullanılır.
   final SearchHistoryStore? historyStore;
 
+  /// Katalogdan gelen hazır sorgu (ör. `The Matrix 1999` ya da
+  /// `High Potential S01E01`). Ayarlar yüklenince arama kendiliğinden başlar.
+  final String? initialQuery;
+
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
@@ -121,6 +128,13 @@ class _SearchScreenState extends State<SearchScreen> {
   late final NzbHealthFn _healthFn = widget.healthFn ?? _defaultHealth;
   late final SearchHistoryStore _historyStore =
       widget.historyStore ?? SearchHistoryStore();
+
+  /// TMDB + OMDb metadata katmanı: kart afişi, puanı ve ayrıntı sayfası.
+  /// Anahtar girilmemişse hiç ağ isteği atmaz (kontrol servis içinde).
+  final MetadataService _metadataService = MetadataService();
+
+  /// Ayarlardan dönüldüğünde artar; kartlar metadata'yı yeniden çözer.
+  int _metadataRefresh = 0;
 
   final _queryController = TextEditingController();
 
@@ -273,6 +287,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _queryController.dispose();
     _queryFocusNode.dispose();
     _firstResultFocusNode.dispose();
+    _metadataService.dispose();
     super.dispose();
   }
 
@@ -305,6 +320,12 @@ class _SearchScreenState extends State<SearchScreen> {
       _easynewsConfig = _deriveEasynewsConfig(provider);
       _loadingSettings = false;
     });
+    // Katalogdan gelindiğinde sorgu hazır: indexer profilleri yüklendikten
+    // sonra arama kendiliğinden çalışır (kullanıcı "ara"ya basmaz).
+    final initial = widget.initialQuery?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      unawaited(_runQuery(initial));
+    }
   }
 
   /// Aramaya katılacak indexer yapılandırmaları: açık ve tam olan profiller,
@@ -502,8 +523,11 @@ class _SearchScreenState extends State<SearchScreen> {
         builder: (_) => SettingsScreen(uiPreferences: widget.uiPreferences),
       ),
     );
-    // Ayarlardan dönüldüğünde indexer yeni girilmiş olabilir.
+    // Ayarlardan dönüldüğünde indexer ve metadata anahtarı yeni girilmiş
+    // olabilir: ikisi de yeniden okunur, kartlar tazelenir.
     await _loadSettings();
+    await _metadataService.reloadSettings();
+    if (mounted) setState(() => _metadataRefresh++);
   }
 
   /// Çipten tetiklenen arama: sorgu alana yazılır ve doğrudan aranır.
@@ -700,6 +724,8 @@ class _SearchScreenState extends State<SearchScreen> {
         enabled: _busyIndex == null,
         health: _healthStates[index],
         focusNode: index == 0 ? _firstResultFocusNode : null,
+        metadataService: _metadataService,
+        refreshToken: _metadataRefresh,
         onTap: () => _downloadAndPlay(index),
         onOpenInNewTab: PlaybackTabsCoordinator.isEnabled
             ? () => _downloadAndPlay(index)
@@ -739,6 +765,8 @@ class _SearchResultCard extends StatefulWidget {
     this.health,
     this.focusNode,
     this.onOpenInNewTab,
+    this.metadataService,
+    this.refreshToken = 0,
   });
 
   final SearchItemDto item;
@@ -753,12 +781,60 @@ class _SearchResultCard extends StatefulWidget {
   /// İlk sonuç kartında kullanılır: arama bitince odak buraya taşınır.
   final FocusNode? focusNode;
 
+  /// Metadata katmanı; null ise kart yalnız indexer rozetlerini çizer
+  /// (widget testleri böyle kurar).
+  final MetadataService? metadataService;
+
+  /// Ayarlardan dönüşte artar: kart metadata'yı yeniden çözer.
+  final int refreshToken;
+
   @override
   State<_SearchResultCard> createState() => _SearchResultCardState();
 }
 
 class _SearchResultCardState extends State<_SearchResultCard> {
   bool _focused = false;
+
+  /// Release adından çözülen metadata; gelene kadar kart hiç değişmez.
+  MediaMetadata? _metadata;
+
+  /// Kaçıncı metadata isteği: eskimiş yanıtlar yok sayılır.
+  int _metadataRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMetadata();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SearchResultCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Liste aynı slotu yeni bir sonuçla yeniden kullanır: önceki filmin
+    // afişi/puanı yeni karta yapışmasın.
+    if (oldWidget.item != widget.item) _metadata = null;
+    if (oldWidget.item != widget.item ||
+        oldWidget.refreshToken != widget.refreshToken) {
+      _loadMetadata();
+    }
+  }
+
+  /// Release adını TMDB/OMDb'ye sorar; sonuç gelince kart kendini yeniden
+  /// çizer. Anahtar yokluğu ya da ağ hatası kartı olduğu gibi bırakır.
+  Future<void> _loadMetadata() async {
+    final service = widget.metadataService;
+    if (service == null) return;
+    // Sıra numarası: geç biten eski istek yeni sonucun üzerine yazmasın.
+    final request = ++_metadataRequest;
+    final item = widget.item;
+    final data = await service.lookup(
+      releaseTitle: item.title,
+      year: item.year,
+      mediaType: item.mediaKind,
+    );
+    if (!mounted || request != _metadataRequest) return;
+    setState(() => _metadata = data);
+  }
 
   static IconData _mediaIcon(String mediaKind) => switch (mediaKind) {
     'movie' => Icons.movie_outlined,
@@ -849,6 +925,22 @@ class _SearchResultCardState extends State<_SearchResultCard> {
         strokeWidth: 1.6,
         color: foreground.withValues(alpha: 0.45),
       ),
+    );
+  }
+
+  /// Afiş varsa afişi, yoksa tür simgesini çizer (aynı 38×38 kutu içinde).
+  Widget _leadingVisual(SearchItemDto item, Color foreground) {
+    final url = _metadata?.posterUrl();
+    if (url != null) {
+      return MetadataPoster(
+        url: url,
+        fallbackIcon: _mediaIcon(item.mediaKind),
+      );
+    }
+    return Icon(
+      _mediaIcon(item.mediaKind),
+      size: 19,
+      color: foreground.withValues(alpha: 0.7),
     );
   }
 
@@ -951,11 +1043,7 @@ class _SearchResultCardState extends State<_SearchResultCard> {
                           color: foreground.withValues(alpha: 0.7),
                         ),
                       )
-                    : Icon(
-                        _mediaIcon(item.mediaKind),
-                        size: 19,
-                        color: foreground.withValues(alpha: 0.7),
-                      ),
+                    : _leadingVisual(item, foreground),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -973,7 +1061,9 @@ class _SearchResultCardState extends State<_SearchResultCard> {
                         height: 1.25,
                       ),
                     ),
-                    if (item.badges.isNotEmpty || widget.health != null) ...[
+                    if (item.badges.isNotEmpty ||
+                        widget.health != null ||
+                        _metadata != null) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 5,
@@ -1032,6 +1122,10 @@ class _SearchResultCardState extends State<_SearchResultCard> {
                                 ),
                               ),
                             ),
+                          // Puan / tür / süre: metadata geldiyse rozetlere
+                          // eklenir, gelmediyse satır hiç değişmez.
+                          if (_metadata != null)
+                            ...metadataChips(context, _metadata!),
                         ],
                       ),
                     ],
@@ -1071,6 +1165,25 @@ class _SearchResultCardState extends State<_SearchResultCard> {
                           color: foreground.withValues(alpha: 0.38),
                           fontSize: 11,
                         ),
+                      ),
+                    ),
+                  if (_metadata != null)
+                    IconButton(
+                      tooltip: AppLocalizations.of(
+                        context,
+                      ).metadataDetailsTooltip,
+                      icon: const Icon(Icons.info_outline_rounded, size: 16),
+                      color: foreground.withValues(alpha: 0.45),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      onPressed: () => showMetadataDetails(
+                        context,
+                        metadata: _metadata!,
+                        releaseTitle: item.title,
                       ),
                     ),
                 ],

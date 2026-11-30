@@ -438,5 +438,64 @@
   "settingsIndexerNew": "＋ New indexer…",
   "settingsIndexerJoinLabel": "Join searches",
   "settingsIndexerJoinHint": "Searches query every enabled indexer in parallel and merge the results.",
-  "settingsIndexerProxyHint": "Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key."
+  "settingsIndexerProxyHint": "Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.",
+  "settingsMetadataSectionTitle": "Metadata (TMDB + OMDb)",
+  "settingsMetadataSectionSubtitle": "Show posters, ratings and genres on search results. Keys are stored only in this device's secure storage.",
+  "settingsMetadataTmdbLabel": "TMDB API key",
+  "settingsMetadataOmdbLabel": "OMDb API key (optional)",
+  "settingsMetadataEnabledLabel": "Enable metadata",
+  "settingsMetadataSaveLabel": "Save metadata settings",
+  "metadataDetailsTooltip": "Details",
+  "metadataOverviewTitle": "Overview",
+  "metadataDirectorLabel": "Director",
+  "metadataCastLabel": "Cast",
+  "metadataRuntimeLabel": "Runtime",
+  "metadataMinutesShort": "min",
+  "catalogTitle": "Catalog",
+  "catalogCardTitle": "Catalog",
+  "catalogCardHint": "Browse TMDB, track movies and series, and jump straight into an indexer search.",
+  "catalogMoviesTab": "Movies",
+  "catalogSeriesTab": "Series",
+  "catalogLibraryTab": "Library",
+  "catalogSearchHint": "Search TMDB…",
+  "catalogNeedsKey": "Add a TMDB API key in Settings to browse the catalog.",
+  "catalogOpenSettings": "Open settings",
+  "catalogEmpty": "Nothing to show here.",
+  "catalogShelfTrending": "Trending this week",
+  "catalogShelfPopular": "Popular",
+  "catalogShelfTopRated": "Top rated",
+  "catalogShelfNowPlaying": "In theatres",
+  "catalogShelfUpcoming": "Upcoming",
+  "catalogShelfAiringToday": "Airing today",
+  "catalogShelfOnTheAir": "On the air",
+  "catalogSearchIndexerTooltip": "Search the indexer",
+  "catalogTrackLabel": "Track",
+  "catalogUntrackLabel": "Untrack",
+  "catalogWatchedLabel": "Watched",
+  "catalogUnwatchedLabel": "Not watched",
+  "catalogSeasonsTitle": "Seasons",
+  "catalogOriginalTitleLabel": "Original title",
+  "catalogLibraryEmpty": "Nothing tracked yet. Open a movie or series and tap Track.",
+  "catalogRemoveTooltip": "Remove from library",
+  "catalogWatchedEpisodesCount": "{count} episodes watched",
+  "@catalogWatchedEpisodesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "catalogEpisodesCount": "{count} episodes",
+  "@catalogEpisodesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "catalogTrailerLabel": "Trailer",
+  "catalogCastTitle": "Cast",
+  "catalogTrailerLoading": "Preparing trailer…",
+  "catalogTrailerUnavailable": "Trailer could not be played here.",
+  "catalogOpenInBrowser": "Open in browser"
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../metadata/metadata_service.dart';
 import '../player/subtitle_fonts.dart';
 import '../src/rust/api/search.dart';
 import '../tv_focus.dart';
@@ -24,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
     this.indexerStore,
     this.capsFn,
     this.osStore,
+    this.metadataStore,
   });
 
   /// Testlerde sahte depo enjekte edebilmek için; null ise gerçek depo kullanılır.
@@ -43,6 +45,9 @@ class SettingsScreen extends StatefulWidget {
   /// kullanılır.
   final OpenSubtitlesSettingsStore? osStore;
 
+  /// TMDB + OMDb metadata ayarları için; null ise gerçek depo kullanılır.
+  final MetadataSettingsStore? metadataStore;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -55,6 +60,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       widget.indexerStore ?? IndexerSettingsStore();
   late final OpenSubtitlesSettingsStore _osStore =
       widget.osStore ?? OpenSubtitlesSettingsStore();
+  late final MetadataSettingsStore _metadataStore =
+      widget.metadataStore ?? MetadataSettingsStore();
   late final NewznabCapsFn _capsFn =
       widget.capsFn ?? (config) => newznabCheckCaps(config: config);
 
@@ -161,6 +168,31 @@ class _SettingsScreenState extends State<SettingsScreen>
     fieldNode: _osPasswordFocusNode,
   );
 
+  // Metadata (TMDB + OMDb) bölümü: indexer/OpenSubtitles ile aynı D-pad
+  // deseni; ayrı kaydet düğmesi.
+  final _tmdbApiKeyController = TextEditingController();
+  final _omdbApiKeyController = TextEditingController();
+  bool _metadataEnabled = true;
+  bool _savingMetadata = false;
+  bool _obscureTmdbApiKey = true;
+  bool _obscureOmdbApiKey = true;
+  late final FocusNode _tmdbApiKeyFocusNode = dpadTraversalFocusNode(
+    _tmdbApiKeyController,
+    focusOnRightEdge: () => _tmdbApiKeyEyeFocusNode,
+  );
+  late final FocusNode _tmdbApiKeyEyeFocusNode = dpadFieldActionFocusNode(
+    controller: _tmdbApiKeyController,
+    fieldNode: _tmdbApiKeyFocusNode,
+  );
+  late final FocusNode _omdbApiKeyFocusNode = dpadTraversalFocusNode(
+    _omdbApiKeyController,
+    focusOnRightEdge: () => _omdbApiKeyEyeFocusNode,
+  );
+  late final FocusNode _omdbApiKeyEyeFocusNode = dpadFieldActionFocusNode(
+    controller: _omdbApiKeyController,
+    fieldNode: _omdbApiKeyFocusNode,
+  );
+
   bool _loading = true;
   bool _saving = false;
   bool _obscurePassword = true;
@@ -181,6 +213,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _load();
     _loadIndexer();
     _loadOpenSubtitles();
+    _loadMetadata();
   }
 
   @override
@@ -196,6 +229,12 @@ class _SettingsScreenState extends State<SettingsScreen>
         setState(() {
           _obscureOsApiKey = true;
           _obscureOsPassword = true;
+        });
+      }
+      if (!_obscureTmdbApiKey || !_obscureOmdbApiKey) {
+        setState(() {
+          _obscureTmdbApiKey = true;
+          _obscureOmdbApiKey = true;
         });
       }
     }
@@ -587,6 +626,56 @@ class _SettingsScreenState extends State<SettingsScreen>
     return null;
   }
 
+  /// Metadata bölümünü secure storage'dan okur; hata durumunda bölüm boş
+  /// alanlarla açılır (indexer/OpenSubtitles deseni).
+  Future<void> _loadMetadata() async {
+    try {
+      final settings = await _metadataStore.load();
+      if (!mounted) return;
+      setState(() {
+        _tmdbApiKeyController.text = settings.tmdbApiKey;
+        _omdbApiKeyController.text = settings.omdbApiKey;
+        _metadataEnabled = settings.enabled;
+      });
+    } catch (_) {
+      // Depo okunamıyorsa bölüm varsayılan değerlerle açılır.
+    }
+  }
+
+  /// Metadata anahtarlarını kaydeder. Anahtarlar hiçbir yere loglanmaz.
+  Future<void> _saveMetadata() async {
+    if (_savingMetadata) return;
+    setState(() {
+      _savingMetadata = true;
+      _obscureTmdbApiKey = true;
+      _obscureOmdbApiKey = true;
+    });
+    var saved = false;
+    try {
+      await _metadataStore.save(
+        MetadataSettings(
+          tmdbApiKey: _tmdbApiKeyController.text.trim(),
+          omdbApiKey: _omdbApiKeyController.text.trim(),
+          enabled: _metadataEnabled,
+        ),
+      );
+      saved = true;
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).settingsSaveFailed('$e')),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _savingMetadata = false);
+    }
+    if (!mounted || !saved) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context).settingsSaved)),
+    );
+  }
+
   Widget _buildPlaybackSection(
     BuildContext context,
     UiPreferencesController preferences,
@@ -916,6 +1005,149 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// Ayarlar ekranındaki metadata bölümü: TMDB ve OMDb API anahtarları +
+  /// açma/kapama anahtarı. Anahtarlar yalnızca OS secure storage'da tutulur;
+  /// hiçbir yere yazılmaz/loglanmaz (AGENTS.md §4.1).
+  Widget _buildMetadataSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final foreground = Theme.of(context).colorScheme.onSurface;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 30),
+        Text(
+          l10n.settingsMetadataSectionTitle,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.35,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          l10n.settingsMetadataSectionSubtitle,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: foreground.withValues(alpha: 0.45),
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 24),
+        _SettingsCard(
+          children: [
+            // Göz düğmesi skipTraversal'lı: indexer bölümüyle aynı D-pad
+            // deseni (issue #4).
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: TvDpadTextField(
+                    controller: _tmdbApiKeyController,
+                    focusNode: _tmdbApiKeyFocusNode,
+                    obscureText: _obscureTmdbApiKey,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    textInputAction: TextInputAction.next,
+                    onFieldSubmitted: (_) => _saveMetadata(),
+                    decoration: InputDecoration(
+                      labelText: l10n.settingsMetadataTmdbLabel,
+                      prefixIcon: const Icon(Icons.movie_rounded, size: 19),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  focusNode: _tmdbApiKeyEyeFocusNode,
+                  tooltip: _obscureTmdbApiKey
+                      ? l10n.passwordShowTooltip
+                      : l10n.passwordHideTooltip,
+                  icon: Icon(
+                    _obscureTmdbApiKey
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(
+                    () => _obscureTmdbApiKey = !_obscureTmdbApiKey,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: TvDpadTextField(
+                    controller: _omdbApiKeyController,
+                    focusNode: _omdbApiKeyFocusNode,
+                    obscureText: _obscureOmdbApiKey,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    onFieldSubmitted: (_) => _saveMetadata(),
+                    decoration: InputDecoration(
+                      labelText: l10n.settingsMetadataOmdbLabel,
+                      prefixIcon: const Icon(Icons.local_movies_rounded, size: 19),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  focusNode: _omdbApiKeyEyeFocusNode,
+                  tooltip: _obscureOmdbApiKey
+                      ? l10n.passwordShowTooltip
+                      : l10n.passwordHideTooltip,
+                  icon: Icon(
+                    _obscureOmdbApiKey
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(
+                    () => _obscureOmdbApiKey = !_obscureOmdbApiKey,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.settingsMetadataEnabledLabel,
+                    style: TextStyle(color: foreground, fontSize: 13),
+                  ),
+                ),
+                Switch(
+                  value: _metadataEnabled,
+                  onChanged: (value) =>
+                      setState(() => _metadataEnabled = value),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        // Kaydet düğmesi dikey zincirde tek başına (TV kumandası, issue #4).
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            onPressed: _savingMetadata ? null : _saveMetadata,
+            icon: _savingMetadata
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                  )
+                : const Icon(Icons.check_rounded, size: 18),
+            label: Text(
+              _savingMetadata
+                  ? l10n.savingLabel
+                  : l10n.settingsMetadataSaveLabel,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// Formdaki güncel değerlerle `?t=caps` sorgusu atar; sonucu SnackBar'da
   /// gösterir. API anahtarı hiçbir yere yazılmaz/loglanmaz.
   Future<void> _testIndexer() async {
@@ -1082,6 +1314,16 @@ class _SettingsScreenState extends State<SettingsScreen>
     _indexerLabelFocusNode.dispose();
     _providerDeleteFocusNode.dispose();
     _indexerDeleteFocusNode.dispose();
+    _tmdbApiKeyController
+      ..clear()
+      ..dispose();
+    _omdbApiKeyController
+      ..clear()
+      ..dispose();
+    _tmdbApiKeyFocusNode.dispose();
+    _tmdbApiKeyEyeFocusNode.dispose();
+    _omdbApiKeyFocusNode.dispose();
+    _omdbApiKeyEyeFocusNode.dispose();
     super.dispose();
   }
 
@@ -1711,6 +1953,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                       ),
                       _buildOpenSubtitlesSection(context),
+                      _buildMetadataSection(context),
                     ],
                   ),
                 ),
