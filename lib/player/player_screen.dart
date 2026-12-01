@@ -34,6 +34,7 @@ import 'media_preferences.dart';
 import 'picture_in_picture_window.dart';
 import 'playback_history.dart';
 import 'playback_startup_guard.dart';
+import 'playback_tab_controller.dart';
 import 'playback_tab_profile.dart';
 import 'player_keyboard_controls.dart';
 import 'smart_canvas.dart';
@@ -130,7 +131,7 @@ class PlayerScreen extends StatefulWidget {
 
 class PlayerScreenState extends State<PlayerScreen>
     with WidgetsBindingObserver
-    implements PlayerKeyboardHandler {
+    implements PlayerKeyboardHandler, PlaybackTabController {
   static const _minimumCanvasExtent =
       1 / AdvancedPlaybackController.maximumZoom;
 
@@ -331,6 +332,7 @@ class PlayerScreenState extends State<PlayerScreen>
   // Video sığdırma kipi: false=contain (oran korunur), true=cover (doldur).
   bool _videoFill = false;
 
+  @override
   String get displayName {
     final filename = _info?.filename;
     if (filename != null && filename.isNotEmpty) return filename;
@@ -341,6 +343,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   /// Pauses this tab without closing its Rust session or losing its position.
+  @override
   Future<void> pauseForBackground() async {
     if (_disposing) return;
     _backgroundPauseRequested = true;
@@ -350,6 +353,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   /// Restores playback only if this tab was playing (or starting) when hidden.
+  @override
   Future<void> resumeForBackground() async {
     _backgroundPauseRequested = false;
     if (!_resumeWhenForeground || !_playbackReady) return;

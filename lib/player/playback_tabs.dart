@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../search/search_screen.dart';
 import '../settings/provider_settings.dart';
+import 'playback_tab_controller.dart';
 import 'playback_tab_profile.dart';
 import 'player_launcher.dart';
-import 'player_screen.dart';
 
 typedef TabPlayerBuilder =
     Widget Function({
@@ -213,16 +213,16 @@ class PlaybackTabsScreenState extends State<PlaybackTabsScreen> {
   void _pauseTab(int index) {
     if (index < 0 || index >= _tabs.length) return;
     final player = _tabs[index].key.currentState;
-    if (player is PlayerScreenState) {
-      unawaited(player.pauseForBackground());
+    if (player case final PlaybackTabController controller) {
+      unawaited(controller.pauseForBackground());
     }
   }
 
   void _resumeTab(int index) {
     if (index < 0 || index >= _tabs.length) return;
     final player = _tabs[index].key.currentState;
-    if (player is PlayerScreenState) {
-      unawaited(player.resumeForBackground());
+    if (player case final PlaybackTabController controller) {
+      unawaited(controller.resumeForBackground());
     }
   }
 
@@ -286,7 +286,9 @@ class PlaybackTabsScreenState extends State<PlaybackTabsScreen> {
 
   Widget _tabButton(_PlaybackTab tab, bool selected) {
     final player = tab.key.currentState;
-    if (player is PlayerScreenState) tab.title = player.displayName;
+    if (player case final PlaybackTabController controller) {
+      tab.title = controller.displayName;
+    }
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(right: 4),
