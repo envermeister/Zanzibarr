@@ -1,6 +1,6 @@
 # Building Zanzibarr for Samsung Tizen and LG webOS
 
-Zanzibarr's native TV entrypoints target Samsung Tizen TV and LG webOS 26 Re:New+. Test-signed/test-development packages are published with v2.1; physical-device validation and production signing remain separate steps. The desktop/mobile media_kit player is unchanged. TV builds use the official native `video_player` implementations and the same Rust NZB/NNTP/archive/range-server engine as every other platform.
+Zanzibarr's native TV entrypoints target Samsung Tizen TV and LG webOS 26 Re:New+. Test-signed/test-development packages are published with v2.2; physical-device validation and production signing remain separate steps. The desktop/mobile media_kit player is unchanged. TV builds use the official native `video_player` implementations and the same Rust NZB/NNTP/archive/range-server engine as every other platform.
 
 This document records the four upstream references used for the port, their distinct requirements, and Zanzibarr's build/verification model.
 
@@ -162,9 +162,9 @@ The verifier extracts the engine from each TPK/IPK and checks ARM ELF, SONAME an
 
 ## Verification status
 
-- Rust: 334 tests plus clippy.
-- Flutter: 289 tests plus 9 skips and analysis, including TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
+- Rust: 339 tests plus clippy.
+- Flutter: 299 tests plus 9 skips and analysis, including TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
 - Both isolated TV dependency profiles and both SDK analyzers pass.
 - The Tizen 6.0/GCC 9.2 and Tizen 10.0/GCC 14.2 engines were also built independently from CI. `readelf` confirmed ELF32/ARM, soft-float ABI and the expected SONAME, with no dynamic `libstdc++` dependency in either engine.
-- For v2.1, the TV workflow builds the release application sources with the current package verifier. All three downloaded Tizen 6.0 TPK, Tizen 10.0 TPK and webOS IPK artifacts must pass `tools/verify_tv_package.sh` again before they are uploaded to the release.
+- For v2.2, the TV workflow builds the release application sources with the current package verifier. All three downloaded Tizen 6.0 TPK, Tizen 10.0 TPK and webOS IPK artifacts must pass `tools/verify_tv_package.sh` again before they are uploaded to the release.
 - Real Samsung/LG TV installation, codec behavior, NNTP credentials, playback and remote behavior still require physical-device verification. Package/ABI verification does not establish on-device playback or hardware codec support.

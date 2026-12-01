@@ -46,16 +46,16 @@ Zanzibarr turns Usenet into your personal streaming library. Point it at any `.n
   <p align="center"><img src="docs/screenshots/home_light.png" alt="Home — light" width="720"></p>
 </details>
 
-## New in v2.1
+## New in v2.2
 
-- **Native Samsung Tizen and LG webOS TV** — Tizen 6.0, separate Tizen 10/2026 and webOS 26 Re:New+ packages use each platform's native video player with the same lazy Rust engine, D-pad controls, shared search/history, episode queue and SRT/WebVTT subtitles. The TPKs are test-signed and the IPK is a test-development package; physical-device validation is pending.
-- **Lower-memory Android TV playback** — an optional low-memory mode and automatic one/two-connection profile reduce segment caches, prefetch windows and mpv buffers. Prefetch advances only as segments are consumed, and paused playback does not keep fetching ahead.
-- **Playback defaults that fit your setup** — configure app-wide seek step, video/audio presets and subtitle font; a title's own saved settings still take priority.
-- **Remote-friendly text editing** — provider, indexer, OpenSubtitles and search fields keep D-pad focus without opening the keyboard. OK starts editing, and leaving the field restores navigation; touch and desktop input are unchanged.
-- **More robust archives and subtitles** — RAR QuickOpen/SERVICE tails no longer invalidate complete media parts, while Android libass gains fontconfig system-font fallback alongside deterministic Arabic/music-glyph fonts.
-- **All of v2.0's discovery and continuity features** — parallel multi-indexer + Easynews search, health badges, OpenSubtitles, multiple accounts, play queue and runtime HDR10+ detection remain included.
+- **First-segment playback regression fixed** — a cache-hit no longer holds the NNTP cache mutex while scheduling prefetch. The v2.1 startup deadlock that could leave playback stuck on “Fetching first segment / Learning layout” is covered by a timeout regression test.
+- **Desktop multi-tab playback** — open up to four independent player tabs from search (including right-click). Each tab keeps its own Rust stream session, position and history; duplicate NZBs focus the existing tab, background tabs pause/resume, and closing one tab stops only that session.
+- **Open in Browser** — hand the active loopback stream to Chrome, Brave or another external browser while keeping the Rust range server alive for seeking. Local playback pauses; browser codec support varies, and the token-bearing LAN/cast URL is never shared.
+- **Native video processing** — existing quality upscaling is joined by bounded sharpening and mpv display-sync interpolation controls. No motion-compensated Framegen claim, and the Dolby Vision filter graph is preserved.
+- **Concurrent-session correctness** — streaming and PAR2 repair APIs use session-ID maps instead of cancelling older sessions, HDR10+ detection is session-scoped, same-NZB repairs are guarded and history writes are serialized across tabs.
+- **Everything from v2.1 remains included** — native Samsung/LG TV packages, low-memory playback, playback defaults, OK-to-edit TV fields, RAR QuickOpen compatibility and Android fontconfig subtitle fallback.
 
-Read the [full v2.1 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.1).
+Read the [full v2.2 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.2).
 
 ## Why Zanzibarr is different
 
@@ -101,7 +101,7 @@ Search OpenSubtitles from the player by release name and moviehash, filter by la
 14 fully localized interfaces: English, Türkçe, Español, Deutsch, Français, Português, Italiano, Русский, 中文, 日本語, 한국어, हिन्दी, العربية and فارسی — with proper RTL layout. Dark and light themes, of course.
 
 **Built for the couch and the desk**
-Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.1 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
+Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.2 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
 
 **Your credentials stay yours**
 Your Usenet, indexer and OpenSubtitles logins live exclusively in the operating system's secure keychain — never in files, never in logs, never on a server. Save multiple NNTP accounts and make one active for streaming, or keep several indexers enabled for search. Zanzibarr is fully on-device: no Zanzibarr accounts, no telemetry, no cloud.
@@ -189,10 +189,13 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Audio-language preference — remembered and applied across queue episodes
 - [x] Runtime HDR10+ detection — passive HEVC ST 2094-40 scan without extra fetches
 - [x] Signed, notarized & stapled macOS Apple Silicon distribution
-- [x] Samsung Tizen TV (6.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.1; physical-device validation pending
+- [x] Samsung Tizen TV (6.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.2; physical-device validation pending
 - [x] Low-memory Android TV playback — smaller bounded caches/prefetch, two-connection profile and app-wide playback defaults
 - [x] Android TV text fields — D-pad focus without an unsolicited keyboard, OK to edit
 - [x] RAR QuickOpen/SERVICE tail compatibility + Android fontconfig subtitle fallback
+- [x] Desktop multi-tab playback — independent sessions, duplicate focus, background pause/resume and right-click new tab
+- [x] Open in Browser — loopback-only external browser handoff with local pause
+- [x] Sharpening + frame interpolation — native mpv controls alongside quality upscaling
 - [ ] TMDB + OMDb metadata
 - [ ] iOS TestFlight distribution
 - [ ] Android TV Play Store listing
