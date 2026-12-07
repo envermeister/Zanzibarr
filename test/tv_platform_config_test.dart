@@ -17,12 +17,15 @@ void main() {
         expect(result.exitCode, 0, reason: '${result.stderr}');
         final configured = File('${work.path}/pubspec.yaml').readAsStringSync();
         expect(configured, isNot(contains('media_kit:')));
+        expect(configured, isNot(contains('media_kit_video:')));
+        expect(configured, isNot(contains('vendor/media_kit_video')));
         expect(configured, contains('video_player_$platform'));
         for (final native in [
           'lib/main.dart',
           'lib/player/player_screen.dart',
           'lib/player/advanced_playback_controller.dart',
           'lib/player/gyuni_player_controls.dart',
+          'lib/player/local_video_player.dart',
           'lib/player/subtitle_controls_overlay.dart',
         ]) {
           expect(File('${work.path}/$native').existsSync(), isFalse);

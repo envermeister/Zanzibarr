@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'app_shell.dart';
+import 'player/local_video_player.dart';
 import 'player/playback_tabs.dart';
 import 'player/player_launcher.dart';
 import 'player/player_screen.dart';
@@ -24,6 +25,8 @@ void main() {
           onRequestClose: onRequestClose,
         ),
     fileSelection: true,
+    localVideoBuilder: (uri, onError) =>
+        LocalVideoPlayer(uri: uri, onError: onError),
   );
   if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     PlaybackTabsCoordinator.enable();

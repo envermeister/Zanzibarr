@@ -69,6 +69,34 @@ void main() {
     PlayerLauncher.supportsFileSelection = true;
   });
 
+  test(
+    'PlayerLauncher local video support is optional and backend-neutral',
+    () {
+      Widget nzbBuilder({
+        Key? key,
+        required String nzbPath,
+        String? initialEntryKey,
+        tabProfile,
+        VoidCallback? onRequestClose,
+      }) => Text(nzbPath);
+
+      PlayerLauncher.register(nzbBuilder, fileSelection: true);
+      final uri = Uri.file('/tmp/trailer.mp4');
+      expect(PlayerLauncher.createLocalVideo(uri, onError: () {}), isNull);
+
+      PlayerLauncher.register(
+        nzbBuilder,
+        fileSelection: true,
+        localVideoBuilder: (uri, onError) => Text('$uri'),
+      );
+      expect(
+        PlayerLauncher.createLocalVideo(uri, onError: () {}),
+        isA<Text>().having((text) => text.data, 'data', '$uri'),
+      );
+      PlayerLauncher.register(nzbBuilder, fileSelection: true);
+    },
+  );
+
   group('TvPlayerScreen with fake Rust and video backends', () {
     late _FakeVideoPlatform video;
     late _FakeStreamBackend stream;

@@ -2,12 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
+import '../player/player_launcher.dart';
 import 'catalog_service.dart';
 
 /// Fragmanı **uygulama içi oynatıcıda** açar.
@@ -56,8 +55,7 @@ class TrailerScreen extends StatefulWidget {
 }
 
 class _TrailerScreenState extends State<TrailerScreen> {
-  Player? _player;
-  VideoController? _controller;
+  Widget? _localPlayer;
   bool _ready = false;
   bool _failed = false;
 
@@ -65,15 +63,6 @@ class _TrailerScreenState extends State<TrailerScreen> {
   void initState() {
     super.initState();
     _start();
-  }
-
-  @override
-  void dispose() {
-    final player = _player;
-    _player = null;
-    _controller = null;
-    if (player != null) unawaited(player.dispose());
-    super.dispose();
   }
 
   Future<void> _start() async {
@@ -84,19 +73,31 @@ class _TrailerScreenState extends State<TrailerScreen> {
       return;
     }
     try {
-      final player = Player();
-      final controller = VideoController(player);
-      _player = player;
-      _controller = controller;
-      await player.open(Media(url.toString()));
-      // Ekran kapandıysa dispose() oynatıcıyı zaten kapatıyor; burada ikinci
-      // kez dispose etmek çift kapatma olurdu.
-      if (!mounted) return;
-      setState(() => _ready = true);
+      final localPlayer = PlayerLauncher.createLocalVideo(
+        url,
+        onError: _localPlaybackFailed,
+      );
+      // Native TV profiles have no media_kit builder: keep the browser action.
+      if (localPlayer == null) {
+        setState(() => _failed = true);
+        return;
+      }
+      setState(() {
+        _localPlayer = localPlayer;
+        _ready = true;
+      });
     } catch (_) {
-      // media_kit bu platformda yok (ör. TV kabuğu): tarayıcı seçeneği kalır.
       if (mounted) setState(() => _failed = true);
     }
+  }
+
+  void _localPlaybackFailed() {
+    if (!mounted) return;
+    setState(() {
+      _localPlayer = null;
+      _ready = false;
+      _failed = true;
+    });
   }
 
   /// Süren indirmeler: aynı fragman iki ekranda açılırsa tek indirme paylaşılır,
@@ -109,9 +110,10 @@ class _TrailerScreenState extends State<TrailerScreen> {
   /// (en fazla 1080p); eski sürümlerin 720p altı önbelleği bir kez yenilenir.
   Future<Uri?> _prepare(CatalogVideo video) {
     final name = trailerCacheName(video.key);
-    return _downloads[name] ??= _download(video, name).whenComplete(
-      () => _downloads.remove(name),
-    );
+    return _downloads[name] ??= _download(
+      video,
+      name,
+    ).whenComplete(() => _downloads.remove(name));
   }
 
   Future<Uri?> _download(CatalogVideo video, String name) async {
@@ -130,10 +132,7 @@ class _TrailerScreenState extends State<TrailerScreen> {
         await cached.delete();
       }
       await dir.create(recursive: true);
-      final exitCode = await _runYtDlp(
-        video.pageUrl,
-        '$dirPath/$name.%(ext)s',
-      );
+      final exitCode = await _runYtDlp(video.pageUrl, '$dirPath/$name.%(ext)s');
       final file = await _cached(dir, name);
       if (exitCode == 0 && file != null) return file.uri;
       // Yarım kalan indirme önbellekte kalırsa fragman bir daha açılmazdı.
@@ -257,7 +256,6 @@ class _TrailerScreenState extends State<TrailerScreen> {
   }
 
   Widget _body(AppLocalizations l10n) {
-    final controller = _controller;
     if (_failed) {
       return Padding(
         padding: const EdgeInsets.all(24),
@@ -285,7 +283,8 @@ class _TrailerScreenState extends State<TrailerScreen> {
         ),
       );
     }
-    if (!_ready || controller == null) {
+    final localPlayer = _localPlayer;
+    if (!_ready || localPlayer == null) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -298,6 +297,6 @@ class _TrailerScreenState extends State<TrailerScreen> {
         ],
       );
     }
-    return Video(controller: controller);
+    return localPlayer;
   }
 }

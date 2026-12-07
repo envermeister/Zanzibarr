@@ -41,6 +41,7 @@ def main() -> None:
         "  media_kit_libs_video: ^1.0.7\n",
         "    path: vendor/media_kit_libs_macos_video\n",
         "    path: vendor/media_kit_libs_android_video\n",
+        "    path: vendor/media_kit_video\n",
     ):
         text = replace_once(text, dependency, "")
     text = text.replace(
@@ -48,6 +49,9 @@ def main() -> None:
         "",
     ).replace(
         "  media_kit_libs_android_video:\n",
+        "",
+    ).replace(
+        "  media_kit_video:\n",
         "",
     )
     text = replace_once(text, "dependency_overrides:\n", "")
@@ -88,6 +92,7 @@ def main() -> None:
         "lib/player/player_screen.dart",
         "lib/player/advanced_playback_controller.dart",
         "lib/player/gyuni_player_controls.dart",
+        "lib/player/local_video_player.dart",
         "lib/player/subtitle_controls_overlay.dart",
     ):
         native_source = pubspec.parent / relative

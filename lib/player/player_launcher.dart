@@ -13,12 +13,16 @@ typedef PlayerWidgetBuilder =
       VoidCallback? onRequestClose,
     });
 
+typedef LocalVideoWidgetBuilder =
+    Widget Function(Uri uri, VoidCallback onError);
+
 /// Runtime registry selected by each application entrypoint.
 ///
 /// `lib/main.dart` registers the media_kit player; `lib/tv_main.dart` registers
 /// the native TV player. Tests and the shared app shell stay backend-neutral.
 abstract final class PlayerLauncher {
   static PlayerWidgetBuilder? _builder;
+  static LocalVideoWidgetBuilder? _localVideoBuilder;
 
   /// Whether the platform offers a native NZB file picker. TV builds hide this
   /// action because file_selector currently has no Tizen/webOS implementation.
@@ -27,10 +31,17 @@ abstract final class PlayerLauncher {
   static void register(
     PlayerWidgetBuilder builder, {
     required bool fileSelection,
+    LocalVideoWidgetBuilder? localVideoBuilder,
   }) {
     _builder = builder;
+    _localVideoBuilder = localVideoBuilder;
     supportsFileSelection = fileSelection;
   }
+
+  /// Builds a local-file player only where media_kit is registered. Native TV
+  /// entrypoints return null and the catalog offers its external-browser path.
+  static Widget? createLocalVideo(Uri uri, {required VoidCallback onError}) =>
+      _localVideoBuilder?.call(uri, onError);
 
   static Widget create({
     Key? key,
