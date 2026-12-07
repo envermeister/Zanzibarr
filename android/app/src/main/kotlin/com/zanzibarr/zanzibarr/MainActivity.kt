@@ -1,13 +1,29 @@
 package com.zanzibarr.zanzibarr
 
 import android.content.Intent
+import android.os.Build
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterShellArgs
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    @Suppress("DEPRECATION")
+    override fun getFlutterShellArgs(): FlutterShellArgs =
+        super.getFlutterShellArgs().apply {
+            // Shield's Impeller/Vulkan + ImageReader path can composite black
+            // video while audio continues (media-kit#1200). Keep the fallback
+            // scoped to NVIDIA Shield; mpv's own Vulkan/DV pipeline is unchanged.
+            if (Build.MANUFACTURER.equals("NVIDIA", ignoreCase = true) &&
+                Build.MODEL.contains("SHIELD", ignoreCase = true)
+            ) {
+                remove(FlutterShellArgs.ARG_ENABLE_IMPELLER)
+                add(FlutterShellArgs.ARG_DISABLE_IMPELLER)
+            }
+        }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // OTA güncelleme: indirilen APK'nın sistem yükleyicisiyle kurulması.

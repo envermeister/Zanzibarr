@@ -122,6 +122,29 @@ bool _caretAtEnd(TextEditingController controller) {
       (selection.isCollapsed && selection.end >= controller.text.length);
 }
 
+/// Keeps horizontal slider editing while allowing vertical D-pad exit.
+///
+/// Flutter's traditional Slider shortcuts consume all four arrows, trapping
+/// remote users on the player volume/timeline controls. Android TV does not
+/// reliably publish [NavigationMode.directional], so apply it locally on
+/// Android; desktop and other platforms retain their existing behavior.
+class TvDpadSliderScope extends StatelessWidget {
+  const TvDpadSliderScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (defaultTargetPlatform != TargetPlatform.android) return child;
+    final data = MediaQuery.of(context);
+    if (data.navigationMode == NavigationMode.directional) return child;
+    return MediaQuery(
+      data: data.copyWith(navigationMode: NavigationMode.directional),
+      child: child,
+    );
+  }
+}
+
 /// Directional (TV) modunda metin alanını yalnız OK ile düzenlemeye açar.
 ///
 /// Flutter, Android TV'de `Semantics.onFocus` sırasında ekran klavyesini

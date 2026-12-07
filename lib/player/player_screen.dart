@@ -26,6 +26,7 @@ import '../src/rust/api/subtitles.dart'
         SubtitleDto,
         downloadOpensubtitles,
         searchOpensubtitles;
+import '../tv_focus.dart';
 import 'advanced_playback_controller.dart';
 import 'browser_stream.dart';
 import 'entry_picker.dart';
@@ -3396,13 +3397,15 @@ class PlayerScreenState extends State<PlayerScreen>
                         child: Row(
                           children: [
                             Expanded(
-                              child: Slider(
-                                value: _playback.sharpening,
-                                min: 0,
-                                max: 1,
-                                divisions: 10,
-                                onChanged: (value) =>
-                                    unawaited(refresh(_setSharpening(value))),
+                              child: TvDpadSliderScope(
+                                child: Slider(
+                                  value: _playback.sharpening,
+                                  min: 0,
+                                  max: 1,
+                                  divisions: 10,
+                                  onChanged: (value) =>
+                                      unawaited(refresh(_setSharpening(value))),
+                                ),
                               ),
                             ),
                             Text('${(_playback.sharpening * 100).round()}%'),
@@ -3553,6 +3556,9 @@ class PlayerScreenState extends State<PlayerScreen>
                             const SizedBox(width: 8),
                             Switch(
                               value: _hardwareDecoding,
+                              // On TV the dialog opens directly at the black-
+                              // screen recovery control; OK toggles decoding.
+                              autofocus: _touchPrimary,
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
                               onChanged: (value) => unawaited(
@@ -3921,6 +3927,11 @@ class PlayerScreenState extends State<PlayerScreen>
                         unawaited(_loadExternalSubtitle()),
                     onShowAdvancedSettings: (position) =>
                         unawaited(_showAdvancedSettings(position)),
+                    // TV/mobile users should not have to traverse the long
+                    // desktop context menu to reach decoding/video settings.
+                    onOpenTuning: _touchPrimary
+                        ? () => unawaited(_showTuningDialog())
+                        : null,
                   ),
                   // "Sıradaki bölüm" kartı kontrollerden bağımsızdır: bölüm
                   // sonunda kalan son kare üzerinde kendi odak zincirini
