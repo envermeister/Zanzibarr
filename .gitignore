@@ -68,7 +68,7 @@ app.*.map.json
 *.secret
 secrets.*
 credentials.*
-
+/.codegraph
 # Oturum dışa aktarımları repoya girmez
 kimi-export-session_*.md
 kimi-export-*.zip

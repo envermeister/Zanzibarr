@@ -146,8 +146,12 @@ class CargoKitPlugin implements Plugin<Project> {
             }
 
             // Same thing addFlutterDependencies does in flutter.gradle
+            // NOT: android-x86 (32-bit) bilerek eklenmiyor. Cargokit'in bu satırı
+            // 32-bit x86 emülatör için i686-linux-android hedefi derletiyordu ve
+            // bağımlılık crc64fast 1.1.0 bu hedefte güncel rustc ile derlenmiyor
+            // (`_mm_extract_epi64` core_arch'ta yok → error[E0425]).
+            // 32-bit x86 Android artık kullanılmıyor; x86_64 emülatör yeterli.
             if (buildType == "debug") {
-                platforms.add("android-x86")
                 platforms.add("android-x64")
             }
 

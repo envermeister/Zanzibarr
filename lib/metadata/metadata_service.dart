@@ -1,0 +1,862 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+/// TMDB + OMDb metadata ayarları.
+///
+/// API anahtarları yalnızca OS secure storage'da (Keychain/Keystore) tutulur;
+/// hiçbir sır kaynak koda, düz metin dosyaya veya loga yazılmaz
+/// (AGENTS.md §4.1).
+class MetadataSettings {
+  const MetadataSettings({
+    this.tmdbApiKey = '',
+    this.omdbApiKey = '',
+    this.enabled = true,
+  });
+
+  /// TMDB v3 API anahtarı ya da v4 "read access token" (Bearer).
+  final String tmdbApiKey;
+
+  /// OMDb anahtarı (opsiyonel): IMDb puanı/kadrosu için.
+  final String omdbApiKey;
+
+  /// Kullanıcı metadata'yı tamamen kapatabilir.
+  final bool enabled;
+
+  bool get hasTmdb => tmdbApiKey.trim().isNotEmpty;
+
+  bool get hasOmdb => omdbApiKey.trim().isNotEmpty;
+
+  /// Sorgu yalnızca açık ve TMDB anahtarı varken yapılır; aksi hâlde hiç ağ
+  /// trafiği oluşmaz (anahtar girilmeden arama ekranı sessiz kalır).
+  bool get isActive => enabled && hasTmdb;
+}
+
+/// [MetadataSettings] için OS secure storage üzerinde kalıcı depo.
+class MetadataSettingsStore {
+  MetadataSettingsStore({FlutterSecureStorage? storage})
+    : _storage = storage ?? const FlutterSecureStorage();
+
+  final FlutterSecureStorage _storage;
+
+  static const _kEnabled = 'metadata.enabled';
+  static const _kTmdbApiKey = 'metadata.tmdbApiKey';
+  static const _kOmdbApiKey = 'metadata.omdbApiKey';
+
+  Future<MetadataSettings> load() async {
+    final defaults = const MetadataSettings();
+    return MetadataSettings(
+      enabled: (await _storage.read(key: _kEnabled)) != 'false',
+      tmdbApiKey: await _storage.read(key: _kTmdbApiKey) ?? defaults.tmdbApiKey,
+      omdbApiKey: await _storage.read(key: _kOmdbApiKey) ?? defaults.omdbApiKey,
+    );
+  }
+
+  Future<void> save(MetadataSettings settings) async {
+    await _storage.write(
+      key: _kEnabled,
+      value: settings.enabled ? 'true' : 'false',
+    );
+    await _storage.write(key: _kTmdbApiKey, value: settings.tmdbApiKey.trim());
+    await _storage.write(key: _kOmdbApiKey, value: settings.omdbApiKey.trim());
+  }
+
+  Future<void> clear() async {
+    for (final key in [_kEnabled, _kTmdbApiKey, _kOmdbApiKey]) {
+      await _storage.delete(key: key);
+    }
+  }
+}
+
+/// Bir film/dizi için TMDB + OMDb'dan derlenen metadata.
+class MediaMetadata {
+  const MediaMetadata({
+    this.tmdbId,
+    this.imdbId,
+    this.title,
+    this.overview,
+    this.posterPath,
+    this.year,
+    this.tmdbRating,
+    this.tmdbVotes,
+    this.imdbRating,
+    this.imdbVotes,
+    this.metascore,
+    this.genres = const [],
+    this.runtimeMinutes,
+    this.director,
+    this.cast = const [],
+    this.mediaType = 'movie',
+  });
+
+  final String? tmdbId;
+  final String? imdbId;
+
+  /// TMDB'nin seçili dildeki adı.
+  final String? title;
+  final String? overview;
+
+  /// TMDB göreli yolu (/abc.jpg) ya da OMDb'nin tam poster adresi.
+  final String? posterPath;
+  final int? year;
+  final double? tmdbRating;
+  final int? tmdbVotes;
+  final double? imdbRating;
+  final int? imdbVotes;
+  final int? metascore;
+  final List<String> genres;
+  final int? runtimeMinutes;
+  final String? director;
+  final List<String> cast;
+
+  /// "movie" | "tv".
+  final String mediaType;
+
+  /// Poster adresi; TMDB yolu seçilen genişlikte mutlak adrese çevrilir.
+  String? posterUrl({int width = 92}) {
+    final path = posterPath;
+    if (path == null || path.isEmpty || path == 'N/A') return null;
+    // OMDb afişleri hâlâ http:// dönebiliyor; Android/iOS cleartext'i bloklar.
+    if (path.startsWith('http://')) return 'https://${path.substring(7)}';
+    if (path.startsWith('https://')) return path;
+    return 'https://image.tmdb.org/t/p/w$width$path';
+  }
+
+  MediaMetadata copyWith({
+    String? imdbId,
+    String? title,
+    String? overview,
+    String? posterPath,
+    int? year,
+    double? tmdbRating,
+    double? imdbRating,
+    int? imdbVotes,
+    int? metascore,
+    List<String>? genres,
+    int? runtimeMinutes,
+    String? director,
+    List<String>? cast,
+  }) {
+    return MediaMetadata(
+      tmdbId: tmdbId,
+      imdbId: imdbId ?? this.imdbId,
+      title: title ?? this.title,
+      overview: overview ?? this.overview,
+      posterPath: posterPath ?? this.posterPath,
+      year: year ?? this.year,
+      tmdbRating: tmdbRating ?? this.tmdbRating,
+      tmdbVotes: tmdbVotes,
+      imdbRating: imdbRating ?? this.imdbRating,
+      imdbVotes: imdbVotes ?? this.imdbVotes,
+      metascore: metascore ?? this.metascore,
+      genres: genres ?? this.genres,
+      runtimeMinutes: runtimeMinutes ?? this.runtimeMinutes,
+      director: director ?? this.director,
+      cast: cast ?? this.cast,
+      mediaType: mediaType,
+    );
+  }
+
+  /// TMDB detay yanıtını (append_to_response=external_ids) çözer.
+  factory MediaMetadata.fromTmdb(
+    Map<String, dynamic> json, {
+    required String mediaType,
+  }) {
+    final external = json['external_ids'];
+    final genresJson = json['genres'];
+    final genres = <String>[
+      if (genresJson is List)
+        for (final genre in genresJson)
+          if (genre is Map && genre['name'] is String)
+            genre['name'] as String,
+    ];
+    final episodeRuntimes = json['episode_run_time'];
+    final runtime =
+        _toInt(json['runtime']) ??
+        (episodeRuntimes is List && episodeRuntimes.isNotEmpty
+            ? _toInt(episodeRuntimes.first)
+            : null);
+    final rating = _toDouble(json['vote_average']);
+    return MediaMetadata(
+      tmdbId: json['id']?.toString(),
+      imdbId: external is Map && external['imdb_id'] is String
+          ? external['imdb_id'] as String
+          : null,
+      title: _nonEmpty(json['title']) ?? _nonEmpty(json['name']),
+      overview: _nonEmpty(json['overview']),
+      posterPath: _nonEmpty(json['poster_path']),
+      year: _yearOf(json['release_date'] ?? json['first_air_date']),
+      // Oy yoksa TMDB 0 döner; puan olarak gösterilmez.
+      tmdbRating: rating == null || rating <= 0 ? null : rating,
+      tmdbVotes: _toInt(json['vote_count']),
+      genres: genres,
+      runtimeMinutes: runtime == null || runtime <= 0 ? null : runtime,
+      mediaType: mediaType,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'tmdbId': tmdbId,
+    'imdbId': imdbId,
+    'title': title,
+    'overview': overview,
+    'posterPath': posterPath,
+    'year': year,
+    'tmdbRating': tmdbRating,
+    'tmdbVotes': tmdbVotes,
+    'imdbRating': imdbRating,
+    'imdbVotes': imdbVotes,
+    'metascore': metascore,
+    'genres': genres,
+    'runtimeMinutes': runtimeMinutes,
+    'director': director,
+    'cast': cast,
+    'mediaType': mediaType,
+  };
+
+  static MediaMetadata? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final map = Map<String, dynamic>.from(value);
+    final genres = map['genres'];
+    final cast = map['cast'];
+    return MediaMetadata(
+      tmdbId: map['tmdbId']?.toString(),
+      imdbId: map['imdbId']?.toString(),
+      title: _nonEmpty(map['title']),
+      overview: _nonEmpty(map['overview']),
+      posterPath: _nonEmpty(map['posterPath']),
+      year: _toInt(map['year']),
+      tmdbRating: _toDouble(map['tmdbRating']),
+      tmdbVotes: _toInt(map['tmdbVotes']),
+      imdbRating: _toDouble(map['imdbRating']),
+      imdbVotes: _toInt(map['imdbVotes']),
+      metascore: _toInt(map['metascore']),
+      genres: genres is List
+          ? [for (final genre in genres) if (genre is String) genre]
+          : const [],
+      runtimeMinutes: _toInt(map['runtimeMinutes']),
+      director: _nonEmpty(map['director']),
+      cast: cast is List
+          ? [for (final name in cast) if (name is String) name]
+          : const [],
+      mediaType: _nonEmpty(map['mediaType']) ?? 'movie',
+    );
+  }
+}
+
+/// Sahne adından (release name) TMDB sorgusuna giden metadata katmanı.
+///
+/// Akış: release adı → (başlık, yıl) → TMDB arama → en iyi eşleşmenin detayı
+/// (imdb_id dahil) → varsa OMDb ile IMDb puanı/kadro birleştirmesi. Sonuçlar
+/// bellek + disk önbelleğinde tutulur; aynı film için tekrar sorgu atılmaz.
+class MetadataService {
+  MetadataService({
+    MetadataSettingsStore? store,
+    http.Client? client,
+    this.cacheDir,
+    this.persistCache = true,
+  }) : _store = store ?? MetadataSettingsStore(),
+       _client = client ?? http.Client(),
+       _ownsClient = client == null;
+
+  final MetadataSettingsStore _store;
+  final http.Client _client;
+  final bool _ownsClient;
+
+  /// Testlerde geçici dizin vermek için; null ise uygulama destek dizini.
+  final Directory? cacheDir;
+
+  /// false ise diske hiç yazılmaz (testler).
+  final bool persistCache;
+
+  /// Aynı anda en fazla üç istek: TMDB sınırına takılmadan kart akışı
+  /// ilerler, sonuçlar geldikçe yerleşir.
+  final _Semaphore _semaphore = _Semaphore(3);
+
+  final Map<String, _CacheEntry> _memory = {};
+  final Map<String, Future<MediaMetadata?>> _inflight = {};
+  static const _maxEntries = 500;
+
+  MetadataSettings _settings = const MetadataSettings();
+  Future<void>? _ready;
+  Timer? _persistTimer;
+  bool _disposed = false;
+
+  bool get isActive => _settings.isActive;
+
+  /// Ayarları ve disk önbelleğini bir kez yükler.
+  Future<void> ensureReady() => _ready ??= _init();
+
+  Future<void> _init() async {
+    await reloadSettings();
+    await _loadCache();
+  }
+
+  /// Ayarlar ekranından dönüldüğünde çağrılır: anahtar yeni girilmiş olabilir.
+  Future<void> reloadSettings() async {
+    final previous = _settings;
+    try {
+      _settings = await _store.load();
+    } catch (_) {
+      // Secure storage erişilemezse metadata kapalı kalır (sessiz düşüş).
+      _settings = const MetadataSettings();
+    }
+    // Anahtar değiştiyse eski sonuçlar o anahtarla üretildi: özellikle
+    // "bulunamadı" kayıtları yeni anahtarla yeniden denenmeli.
+    if (previous.tmdbApiKey != _settings.tmdbApiKey ||
+        previous.omdbApiKey != _settings.omdbApiKey) {
+      _memory.clear();
+    }
+  }
+
+  /// Bir arama sonucu için metadata döner; eşleşme yoksa null.
+  Future<MediaMetadata?> lookup({
+    required String releaseTitle,
+    int? year,
+    String mediaType = 'movie',
+    String language = 'en-US',
+  }) async {
+    await ensureReady();
+    if (!_settings.isActive) return null;
+    final parsed = parseRelease(releaseTitle, year: year);
+    if (parsed.title.isEmpty) return null;
+    final type = _mediaTypeFor(mediaType, releaseTitle);
+    final key = _cacheKey(
+      releaseTitle: releaseTitle,
+      mediaType: mediaType,
+      year: parsed.year,
+      language: language,
+    );
+    final cached = _memory[key];
+    if (cached != null && !cached.isStale) return cached.data;
+    final pending = _inflight[key];
+    if (pending != null) return pending;
+    final future = () async {
+      try {
+        final data = await _semaphore.run(
+          () => _fetch(parsed.title, parsed.year, type, language),
+        );
+        _remember(key, data);
+        return data;
+      } catch (_) {
+        // Ağ/kota hatası önbelleğe yazılmaz: geçici bir 429/401 kartı bir gün
+        // boyunca boş bırakmasın (anahtar düzeltilince hemen yeniden denenir).
+        return null;
+      }
+    }();
+    _inflight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _inflight.remove(key);
+    }
+  }
+
+  // ---- Release adı ayrıştırma ------------------------------------------
+
+  /// Sahne etiketleri: başlık buralarda biter.
+  static const _techTokens = <String>{
+    '2160p',
+    '1080p',
+    '720p',
+    '480p',
+    '576p',
+    '4k',
+    'uhd',
+    'hdr',
+    'hdr10',
+    'hdr10plus',
+    'dv',
+    'dolby',
+    'vision',
+    'sdr',
+    'web',
+    'webrip',
+    'webdl',
+    'web-dl',
+    'web-rip',
+    'bluray',
+    'bdrip',
+    'brrip',
+    'dvdrip',
+    'dvd',
+    'hdtv',
+    'hdrip',
+    'remux',
+    'x264',
+    'x265',
+    'h264',
+    'h265',
+    'hevc',
+    'avc',
+    'xvid',
+    'divx',
+    'aac',
+    'ac3',
+    'eac3',
+    'dts',
+    'truehd',
+    'atmos',
+    'flac',
+    'mp3',
+    'ddp5',
+    'dd5',
+    '10bit',
+    '8bit',
+    'repack',
+    'proper',
+    'extended',
+    'unrated',
+    'remastered',
+    'multi',
+    'subbed',
+    'dubbed',
+    'internal',
+    'limited',
+    'complete',
+    'season',
+  };
+
+  static final _yearPattern = RegExp(r'^(19|20)\d{2}$');
+  static final _episodeToken = RegExp(r'^s\d{1,2}(e\d{1,3})?$');
+  static final _groupPattern = RegExp(r'[-_]([A-Za-z0-9]{2,20})$');
+  static final _extensionPattern = RegExp(
+    r'\.(nzb|mkv|mp4|avi|rar|zip|7z)$',
+    caseSensitive: false,
+  );
+
+  /// "Bir.Film.2024.2160p.WEB-DL.DV-GRP" → ("Bir Film", 2024).
+  ///
+  /// [year] verilirse ayrıştırılan yıl yerine o kullanılır (Rust tarafı
+  /// sonucun yılını zaten biliyorsa).
+  static ({String title, int? year}) parseRelease(
+    String release, {
+    int? year,
+  }) {
+    var text = release.trim();
+    if (text.isEmpty) return (title: '', year: year);
+    text = text.replaceAll(_extensionPattern, '');
+    text = text.replaceAll(RegExp(r'[\[\](){}]'), ' ');
+    // Sondaki sahne grubu etiketi ("-GRP") başlığa karışmasın.
+    final group = _groupPattern.firstMatch(text);
+    // `start > 0` şartı: başlık tamamen grup etiketinden ibaretse (ör.
+    // "-GRP") boş başlık üretip sorguyu boşa çıkarmayalım.
+    if (group != null && group.start > 0 && !_looksLikeYear(group.group(1)!)) {
+      text = text.substring(0, group.start);
+    }
+    final tokens = text
+        .split(RegExp(r'[._\s]+'))
+        .where((token) => token.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return (title: '', year: year);
+
+    // Yıl: sondan geriye ilk yıl adayı. "1917.2019.1080p" gibi adlarda
+    // başlıktaki sayı değil, gerçek yıl seçilir.
+    var cut = -1;
+    int? parsedYear;
+    for (var index = tokens.length - 1; index >= 0; index--) {
+      if (_looksLikeYear(tokens[index])) {
+        cut = index;
+        parsedYear = int.tryParse(tokens[index]);
+        break;
+      }
+    }
+    if (cut < 0) {
+      cut = tokens.indexWhere(_isStopToken);
+      if (cut < 0) cut = tokens.length;
+    }
+    final titleTokens = tokens.sublist(0, cut);
+    final title = (titleTokens.isEmpty ? tokens : titleTokens).join(' ');
+    return (title: title, year: year ?? parsedYear);
+  }
+
+  static bool _looksLikeYear(String token) {
+    if (!_yearPattern.hasMatch(token)) return false;
+    final value = int.tryParse(token);
+    if (value == null) return false;
+    final limit = DateTime.now().year + 2;
+    return value >= 1900 && value <= limit;
+  }
+
+  static bool _isStopToken(String token) {
+    final lower = token.toLowerCase();
+    return _techTokens.contains(lower) || _episodeToken.hasMatch(lower);
+  }
+
+  // ---- TMDB / OMDb sorguları -------------------------------------------
+
+  Future<MediaMetadata?> _fetch(
+    String title,
+    int? year,
+    String type,
+    String language,
+  ) async {
+    final search = await _getJson(
+      _tmdbUri('search/$type', {
+        'query': title,
+        'language': language,
+        'include_adult': 'false',
+        if (year != null) (type == 'tv' ? 'first_air_date_year' : 'year'): '$year',
+      }),
+    );
+    final results = search?['results'];
+    if (results is! List || results.isEmpty) return null;
+    final best = _bestMatch(results, title, year);
+    if (best == null) return null;
+    final id = best['id'];
+    if (id == null) return null;
+
+    final details = await _getJson(
+      _tmdbUri('$type/$id', {
+        'language': language,
+        'append_to_response': 'external_ids',
+      }),
+    );
+    var metadata = MediaMetadata.fromTmdb(
+      details ?? best,
+      mediaType: type,
+    );
+    if (!_settings.hasOmdb || metadata.imdbId == null) return metadata;
+
+    // OMDb kotası/anahtarı TMDB sonucunu düşürmesin: hata TMDB verisiyle döner.
+    final Map<String, dynamic>? omdb;
+    try {
+      omdb = await _getJson(
+        Uri.https('www.omdbapi.com', '/', {
+          'apikey': _settings.omdbApiKey.trim(),
+          'i': metadata.imdbId!,
+          'plot': 'short',
+        }),
+        isTmdb: false,
+      );
+    } on Exception {
+      return metadata;
+    }
+    if (omdb == null || omdb['Response'] == 'False') return metadata;
+    metadata = _mergeOmdb(metadata, omdb);
+    return metadata;
+  }
+
+  /// Arama sonuçlarından başlık + yıl uyumuna göre en iyi adayı seçer.
+  static Map<String, dynamic>? _bestMatch(
+    List<dynamic> results,
+    String title,
+    int? year,
+  ) {
+    final wanted = _normalize(title);
+    Map<String, dynamic>? best;
+    var bestScore = -1.0;
+    for (final entry in results) {
+      if (entry is! Map) continue;
+      final candidate = Map<String, dynamic>.from(entry);
+      final candidateTitle = _normalize(
+        _nonEmpty(candidate['title']) ??
+            _nonEmpty(candidate['name']) ??
+            _nonEmpty(candidate['original_title']) ??
+            _nonEmpty(candidate['original_name']) ??
+            '',
+      );
+      if (candidateTitle.isEmpty) continue;
+      var score = 0.0;
+      if (candidateTitle == wanted) {
+        score += 10;
+      } else if (candidateTitle.startsWith(wanted) ||
+          wanted.startsWith(candidateTitle)) {
+        score += 6;
+      } else if (candidateTitle.contains(wanted) ||
+          wanted.contains(candidateTitle)) {
+        score += 3;
+      }
+      final candidateYear = _yearOf(
+        candidate['release_date'] ?? candidate['first_air_date'],
+      );
+      if (year != null && candidateYear != null) {
+        final diff = (candidateYear - year).abs();
+        if (diff == 0) {
+          score += 5;
+        } else if (diff <= 1) {
+          score += 3;
+        } else {
+          score -= 4;
+        }
+      }
+      final popularity = _toDouble(candidate['popularity']) ?? 0;
+      score += popularity.clamp(0, 100) / 100;
+      if (score > bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+    // Başlık hiç tutmuyorsa yanlış film göstermektense hiç göstermemek iyidir.
+    return bestScore >= 3 ? best : null;
+  }
+
+  static MediaMetadata _mergeOmdb(
+    MediaMetadata metadata,
+    Map<String, dynamic> omdb,
+  ) {
+    final runtime = _minutes(_nonEmpty(omdb['Runtime']));
+    return metadata.copyWith(
+      imdbRating: _toDouble(omdb['imdbRating']),
+      imdbVotes: _toInt(_nonEmpty(omdb['imdbVotes'])?.replaceAll(',', '')),
+      metascore: _toInt(omdb['Metascore']),
+      genres: metadata.genres.isNotEmpty
+          ? metadata.genres
+          : _splitList(_nonEmpty(omdb['Genre'])),
+      runtimeMinutes: metadata.runtimeMinutes ?? runtime,
+      director: _nonEmpty(omdb['Director']),
+      cast: _splitList(_nonEmpty(omdb['Actors'])),
+      posterPath: metadata.posterPath ?? _nonEmpty(omdb['Poster']),
+      overview: metadata.overview ?? _nonEmpty(omdb['Plot']),
+    );
+  }
+
+  Uri _tmdbUri(String path, Map<String, String> query) {
+    final key = _settings.tmdbApiKey.trim();
+    final params = <String, String>{
+      ...query,
+      if (!_isBearerToken(key)) 'api_key': key,
+    };
+    return Uri.https('api.themoviedb.org', '/3/$path', params);
+  }
+
+  /// TMDB v4 read access token (JWT) Bearer başlığıyla, v3 anahtarı
+  /// sorgu parametresiyle gider. İkisi de desteklenir.
+  static bool _isBearerToken(String key) => key.startsWith('eyJ');
+
+  Future<Map<String, dynamic>?> _getJson(Uri uri, {bool isTmdb = true}) async {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      if (isTmdb && _isBearerToken(_settings.tmdbApiKey.trim()))
+        'Authorization': 'Bearer ${_settings.tmdbApiKey.trim()}',
+    };
+    final response = await _client
+        .get(uri, headers: headers)
+        .timeout(const Duration(seconds: 10));
+    // 404 "böyle bir kayıt yok" demektir; diğer kodlar (401/429/5xx) geçici
+    // sayılır ve önbelleğe yazılmaz.
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) throw _HttpFailure(response.statusCode);
+    final decoded = jsonDecode(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    return decoded is Map<String, dynamic> ? decoded : null;
+  }
+
+  // ---- Önbellek ---------------------------------------------------------
+
+  void _remember(String key, MediaMetadata? data) {
+    _memory[key] = _CacheEntry(data, DateTime.now());
+    if (_memory.length > _maxEntries) {
+      final oldest = _memory.keys.first;
+      _memory.remove(oldest);
+    }
+    if (persistCache) _schedulePersist();
+  }
+
+  Future<void> _loadCache() async {
+    if (!persistCache) return;
+    try {
+      final file = await _cacheFile();
+      if (!await file.exists()) return;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) return;
+      decoded.forEach((key, value) {
+        if (key is! String || value is! Map) return;
+        final entry = _CacheEntry.fromJson(value);
+        if (entry != null) _memory[key] = entry;
+      });
+    } catch (_) {
+      // Bozuk/okunamayan önbellek sessizce yok sayılır.
+    }
+  }
+
+  void _schedulePersist() {
+    // dispose'tan sonra biten bir lookup yeni Timer kurup yazmaya devam etmesin.
+    if (_disposed) return;
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(seconds: 2), _persist);
+  }
+
+  Future<void> _persist() async {
+    try {
+      final file = await _cacheFile();
+      final payload = <String, Object?>{
+        for (final entry in _memory.entries)
+          if (!entry.value.isStale) entry.key: entry.value.toJson(),
+      };
+      await file.writeAsString(jsonEncode(payload));
+    } catch (_) {
+      // Yazma hatası önbelleği bellekte bırakır.
+    }
+  }
+
+  Future<File> _cacheFile() async {
+    final dir =
+        cacheDir ??
+        Directory('${(await getApplicationSupportDirectory()).path}/metadata');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return File('${dir.path}/tmdb_cache.json');
+  }
+
+  /// Önbellek anahtarı: medya tipi + normalize başlık + yıl + dil.
+  /// `lookup` ve `invalidate` aynı anahtarı üretmek zorunda.
+  String _cacheKey({
+    required String releaseTitle,
+    required String mediaType,
+    required int? year,
+    required String language,
+  }) {
+    final parsed = parseRelease(releaseTitle);
+    return '${_mediaTypeFor(mediaType, releaseTitle)}'
+        '|${parsed.title.toLowerCase()}|${year ?? parsed.year ?? ''}|$language';
+  }
+
+  /// TMDB uç noktası: DTO 'tv'/'movie' verir; 'other' başlıktaki bölüm
+  /// etiketinden çıkarılır.
+  String _mediaTypeFor(String mediaType, String releaseTitle) {
+    if (mediaType == 'tv' || mediaType == 'movie') return mediaType;
+    // Bölüm etiketi tek bir token'dır; tam ada uygulanan ^...$ deseni hiç
+    // eşleşmezdi (her "other" yayın film sayılırdı).
+    final tokens = releaseTitle.toLowerCase().split(RegExp(r'[._\s]+'));
+    return tokens.any(_episodeToken.hasMatch) ? 'tv' : 'movie';
+  }
+
+  /// Tek bir kaydı (ör. yanlış eşleşme) önbellekten düşürür.
+  Future<void> invalidate({
+    required String releaseTitle,
+    int? year,
+    String mediaType = 'movie',
+    String language = 'en-US',
+  }) async {
+    final parsed = parseRelease(releaseTitle, year: year);
+    _memory.remove(
+      _cacheKey(
+        releaseTitle: releaseTitle,
+        mediaType: mediaType,
+        year: parsed.year,
+        language: language,
+      ),
+    );
+    if (persistCache) await _persist();
+  }
+
+  void dispose() {
+    _disposed = true;
+    _persistTimer?.cancel();
+    if (_ownsClient) _client.close();
+  }
+}
+
+class _CacheEntry {
+  _CacheEntry(this.data, this.storedAt);
+
+  final MediaMetadata? data;
+  final DateTime storedAt;
+
+  /// İsabet 30 gün, ıska 1 gün önbellekte kalır: bulunamayan bir film
+  /// sonradan TMDB'ye eklenmiş olabilir.
+  bool get isStale {
+    final age = DateTime.now().difference(storedAt);
+    final ttl = data == null ? const Duration(days: 1) : const Duration(days: 30);
+    return age > ttl;
+  }
+
+  Map<String, Object?> toJson() => {
+    'at': storedAt.toIso8601String(),
+    'data': data?.toJson(),
+  };
+
+  static _CacheEntry? fromJson(Map<dynamic, dynamic> json) {
+    final at = DateTime.tryParse(json['at']?.toString() ?? '');
+    if (at == null) return null;
+    return _CacheEntry(MediaMetadata.fromJson(json['data']), at);
+  }
+}
+
+/// TMDB/OMDb'nin 200 dışı yanıtı: sonuç önbelleğe yazılmaz, kart boş kalır.
+class _HttpFailure implements Exception {
+  const _HttpFailure(this.statusCode);
+
+  final int statusCode;
+}
+
+/// Basit eşzamanlılık sınırlayıcı (aynı anda en fazla [max] iş).
+class _Semaphore {
+  _Semaphore(this.max);
+
+  final int max;
+  int _active = 0;
+  final List<Completer<void>> _queue = [];
+
+  Future<T> run<T>(Future<T> Function() task) async {
+    if (_active >= max) {
+      final completer = Completer<void>();
+      _queue.add(completer);
+      await completer.future;
+    }
+    _active++;
+    try {
+      return await task();
+    } finally {
+      // Slot doğrudan sıradakine devredilir: önce serbest bırakıp sonra
+      // uyandırmak, araya giren yeni çağrıyla birlikte sınırı aşardı.
+      if (_queue.isNotEmpty) {
+        _queue.removeAt(0).complete();
+      } else {
+        _active--;
+      }
+    }
+  }
+}
+
+// ---- küçük yardımcılar --------------------------------------------------
+
+String? _nonEmpty(Object? value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  if (trimmed.isEmpty || trimmed == 'N/A') return null;
+  return trimmed;
+}
+
+int? _yearOf(Object? value) {
+  if (value is! String || value.length < 4) return null;
+  return int.tryParse(value.substring(0, 4));
+}
+
+double? _toDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.replaceAll(',', ''));
+  return null;
+}
+
+int? _toInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.replaceAll(',', '').trim());
+  return null;
+}
+
+List<String> _splitList(String? value) {
+  if (value == null) return const [];
+  return [
+    for (final part in value.split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+}
+
+/// "142 min" / "48 min" → dakika.
+int? _minutes(String? value) {
+  if (value == null) return null;
+  final match = RegExp(r'\d+').firstMatch(value);
+  return match == null ? null : int.tryParse(match.group(0)!);
+}
+
+String _normalize(String value) => value
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+    .trim();

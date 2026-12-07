@@ -233,8 +233,8 @@ void main() {
 
       final stops = <String>[_focusLabel(tester)];
       final steps = <String>[stops.first];
-      // Hesap seçicileri ve ad alanları eklendi; zincir uzadı.
-      for (var i = 0; i < 26; i++) {
+      // Hesap seçicileri, metadata alanları ve düğmeleri eklendi; zincir uzadı.
+      for (var i = 0; i < 34; i++) {
         await _dpadDown(tester);
         final label = _focusLabel(tester);
         steps.add(label);
@@ -253,6 +253,7 @@ void main() {
         'dolgun:Güvenle kaydet',
         'dışçizgili:Bağlantıyı sına',
         "dolgun:Indexer'ı kaydet",
+        'dolgun:Metadata ayarlarını kaydet',
       };
       expect(
         stops.toSet(),
@@ -269,9 +270,9 @@ void main() {
       // alanları (URL, anahtar, kullanıcı, parola) dolaşılmış olmalı.
       // Ardışık aynı etiketler stops'ta tekilleştiği için ham adımlarda
       // sayılır: zincir "alan: → alan:" diye iniyor.
-      // Boş alan sayısı: hesap adı, indexer adı, indexer URL + anahtarı
-      // ve OpenSubtitles dörtlüsü (8).
-      expect(steps.where((step) => step == 'alan:').length, 8);
+      // Boş alan sayısı: hesap adı, indexer adı, indexer URL + anahtarı,
+      // OpenSubtitles dörtlüsü ve metadata anahtar çifti (10).
+      expect(steps.where((step) => step == 'alan:').length, 10, reason: '$steps');
     });
 
     testWidgets('yan yana alanlar arasında sol/sağ ok gezer', (tester) async {

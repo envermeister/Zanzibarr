@@ -946,4 +946,147 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get settingsIndexerProxyHint =>
       'Prowlarr / NZBHydra2: Newznab-uyumlu API adreslerini ekleyin (ör. http://prowlarr:9696/prowlarr/1/api ya da http://hydra:5075/api) ve uygulama API anahtarını girin.';
+
+  @override
+  String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';
+
+  @override
+  String get settingsMetadataSectionSubtitle =>
+      'Arama sonuçlarında afiş, puan ve tür gösterilir. Anahtarlar yalnızca bu cihazın güvenli deposunda tutulur.';
+
+  @override
+  String get settingsMetadataTmdbLabel => 'TMDB API anahtarı';
+
+  @override
+  String get settingsMetadataOmdbLabel => 'OMDb API anahtarı (isteğe bağlı)';
+
+  @override
+  String get settingsMetadataEnabledLabel => 'Metadata\'yı etkinleştir';
+
+  @override
+  String get settingsMetadataSaveLabel => 'Metadata ayarlarını kaydet';
+
+  @override
+  String get metadataDetailsTooltip => 'Ayrıntılar';
+
+  @override
+  String get metadataOverviewTitle => 'Özet';
+
+  @override
+  String get metadataDirectorLabel => 'Yönetmen';
+
+  @override
+  String get metadataCastLabel => 'Oyuncular';
+
+  @override
+  String get metadataRuntimeLabel => 'Süre';
+
+  @override
+  String get metadataMinutesShort => 'dk';
+
+  @override
+  String get catalogTitle => 'Katalog';
+
+  @override
+  String get catalogCardTitle => 'Katalog';
+
+  @override
+  String get catalogCardHint =>
+      'TMDB kataloğunu gez, film ve dizi takip et, tek dokunuşla indexer\'da ara.';
+
+  @override
+  String get catalogMoviesTab => 'Filmler';
+
+  @override
+  String get catalogSeriesTab => 'Diziler';
+
+  @override
+  String get catalogLibraryTab => 'Kitaplık';
+
+  @override
+  String get catalogSearchHint => 'TMDB\'de ara…';
+
+  @override
+  String get catalogNeedsKey =>
+      'Kataloğu gezmek için Ayarlar\'dan bir TMDB API anahtarı gir.';
+
+  @override
+  String get catalogOpenSettings => 'Ayarları aç';
+
+  @override
+  String get catalogEmpty => 'Burada gösterilecek bir şey yok.';
+
+  @override
+  String get catalogShelfTrending => 'Bu hafta trend';
+
+  @override
+  String get catalogShelfPopular => 'Popüler';
+
+  @override
+  String get catalogShelfTopRated => 'En çok oy alanlar';
+
+  @override
+  String get catalogShelfNowPlaying => 'Sinemalarda';
+
+  @override
+  String get catalogShelfUpcoming => 'Yakında';
+
+  @override
+  String get catalogShelfAiringToday => 'Bugün yayında';
+
+  @override
+  String get catalogShelfOnTheAir => 'Yayında';
+
+  @override
+  String get catalogSearchIndexerTooltip => 'Indexer\'da ara';
+
+  @override
+  String get catalogTrackLabel => 'Takibe al';
+
+  @override
+  String get catalogUntrackLabel => 'Takipten çıkar';
+
+  @override
+  String get catalogWatchedLabel => 'İzlendi';
+
+  @override
+  String get catalogUnwatchedLabel => 'İzlenmedi';
+
+  @override
+  String get catalogSeasonsTitle => 'Sezonlar';
+
+  @override
+  String get catalogOriginalTitleLabel => 'Özgün ad';
+
+  @override
+  String get catalogLibraryEmpty =>
+      'Henüz takip edilen bir şey yok. Bir film ya da dizi aç ve Takibe al\'a bas.';
+
+  @override
+  String get catalogRemoveTooltip => 'Kitaplıktan çıkar';
+
+  @override
+  String catalogWatchedEpisodesCount(int count) {
+    return '$count bölüm izlendi';
+  }
+
+  @override
+  String catalogEpisodesCount(int count) {
+    return '$count bölüm';
+  }
+
+  @override
+  String get catalogTrailerLabel => 'Fragman';
+
+  @override
+  String get catalogCastTitle => 'Oyuncular';
+
+  @override
+  String get catalogTrailerLoading => 'Fragman hazırlanıyor…';
+
+  @override
+  String get catalogTrailerUnavailable => 'Fragman burada oynatılamadı.';
+
+  @override
+  String get catalogOpenInBrowser => 'Tarayıcıda aç';
 }

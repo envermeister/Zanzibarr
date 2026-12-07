@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'catalog/catalog_screen.dart';
 import 'l10n/app_localizations.dart';
 import 'player/player_format.dart';
 import 'player/playback_history.dart';
@@ -21,10 +22,33 @@ Future<void> _initializeNativeEngine(
 ) async {
   // Tercih deposu hatası (ör. Android Keystore anahtarı yeniden kurulumda
   // geçersizleşti) motorun açılmasını engellemez; varsayılanlarla devam edilir.
+  final watch = Stopwatch()..start();
   final preferencesLoaded = uiPreferences.load().catchError((Object error) {
     debugPrint('uiPreferences yüklenemedi, varsayılanlarla devam: $error');
   });
-  await Future.wait([initializeNativeRustEngine(), preferencesLoaded]);
+  // Motor yüklemesi sessizce hata verirse kullanıcı yalnızca "başlatılamadı"
+  // ekranını görür; tanı için süre ve hata ayrıntısı günlüğe yazılır.
+  final engine = initializeNativeRustEngine();
+  unawaited(
+    engine.then(
+      (_) {
+        final ms = watch.elapsedMilliseconds;
+        debugPrint('motor hazır: $ms ms');
+      },
+      onError: (Object error, StackTrace stack) {
+        final ms = watch.elapsedMilliseconds;
+        debugPrint('motor başlatılamadı ($ms ms): $error');
+        debugPrintStack(stackTrace: stack);
+      },
+    ),
+  );
+  unawaited(
+    preferencesLoaded.then((_) {
+      final ms = watch.elapsedMilliseconds;
+      debugPrint('tercihler hazır: $ms ms');
+    }),
+  );
+  await Future.wait([engine, preferencesLoaded]);
 }
 
 /// İlk native çağrı hata verse veya takılsa bile boş pencere yerine anlaşılır
@@ -508,6 +532,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// TMDB kataloğunu açar; indexer ayarı gerekmez (katalog yalnız TMDB
+  /// anahtarı ister, o da kendi ekranında yönlendirilir).
+  void _openCatalog(BuildContext context) {
+    Navigator.of(
+      context,
+    ).push(_fadeRoute(CatalogScreen(uiPreferences: widget.uiPreferences)));
+  }
+
   void _openSettings(BuildContext context) {
     Navigator.of(
       context,
@@ -593,6 +625,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         subtitle: l10n.searchIndexerCardHint,
                         autofocus: !PlayerLauncher.supportsFileSelection,
                         onPressed: () => _openIndexerSearch(context),
+                      ),
+                      const SizedBox(height: 12),
+                      _OpenMediaCard(
+                        busy: false,
+                        icon: Icons.local_movies_rounded,
+                        title: l10n.catalogCardTitle,
+                        subtitle: l10n.catalogCardHint,
+                        onPressed: () => _openCatalog(context),
                       ),
                       if (_history.isNotEmpty) ...[
                         const SizedBox(height: 28),

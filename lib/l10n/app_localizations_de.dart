@@ -952,4 +952,147 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get settingsIndexerProxyHint =>
       'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.';
+
+  @override
+  String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';
+
+  @override
+  String get settingsMetadataSectionSubtitle =>
+      'Show posters, ratings and genres on search results. Keys are stored only in this device\'s secure storage.';
+
+  @override
+  String get settingsMetadataTmdbLabel => 'TMDB API key';
+
+  @override
+  String get settingsMetadataOmdbLabel => 'OMDb API key (optional)';
+
+  @override
+  String get settingsMetadataEnabledLabel => 'Enable metadata';
+
+  @override
+  String get settingsMetadataSaveLabel => 'Save metadata settings';
+
+  @override
+  String get metadataDetailsTooltip => 'Details';
+
+  @override
+  String get metadataOverviewTitle => 'Overview';
+
+  @override
+  String get metadataDirectorLabel => 'Director';
+
+  @override
+  String get metadataCastLabel => 'Cast';
+
+  @override
+  String get metadataRuntimeLabel => 'Runtime';
+
+  @override
+  String get metadataMinutesShort => 'min';
+
+  @override
+  String get catalogTitle => 'Catalog';
+
+  @override
+  String get catalogCardTitle => 'Catalog';
+
+  @override
+  String get catalogCardHint =>
+      'Browse TMDB, track movies and series, and jump straight into an indexer search.';
+
+  @override
+  String get catalogMoviesTab => 'Movies';
+
+  @override
+  String get catalogSeriesTab => 'Series';
+
+  @override
+  String get catalogLibraryTab => 'Library';
+
+  @override
+  String get catalogSearchHint => 'Search TMDB…';
+
+  @override
+  String get catalogNeedsKey =>
+      'Add a TMDB API key in Settings to browse the catalog.';
+
+  @override
+  String get catalogOpenSettings => 'Open settings';
+
+  @override
+  String get catalogEmpty => 'Nothing to show here.';
+
+  @override
+  String get catalogShelfTrending => 'Trending this week';
+
+  @override
+  String get catalogShelfPopular => 'Popular';
+
+  @override
+  String get catalogShelfTopRated => 'Top rated';
+
+  @override
+  String get catalogShelfNowPlaying => 'In theatres';
+
+  @override
+  String get catalogShelfUpcoming => 'Upcoming';
+
+  @override
+  String get catalogShelfAiringToday => 'Airing today';
+
+  @override
+  String get catalogShelfOnTheAir => 'On the air';
+
+  @override
+  String get catalogSearchIndexerTooltip => 'Search the indexer';
+
+  @override
+  String get catalogTrackLabel => 'Track';
+
+  @override
+  String get catalogUntrackLabel => 'Untrack';
+
+  @override
+  String get catalogWatchedLabel => 'Watched';
+
+  @override
+  String get catalogUnwatchedLabel => 'Not watched';
+
+  @override
+  String get catalogSeasonsTitle => 'Seasons';
+
+  @override
+  String get catalogOriginalTitleLabel => 'Original title';
+
+  @override
+  String get catalogLibraryEmpty =>
+      'Nothing tracked yet. Open a movie or series and tap Track.';
+
+  @override
+  String get catalogRemoveTooltip => 'Remove from library';
+
+  @override
+  String catalogWatchedEpisodesCount(int count) {
+    return '$count episodes watched';
+  }
+
+  @override
+  String catalogEpisodesCount(int count) {
+    return '$count episodes';
+  }
+
+  @override
+  String get catalogTrailerLabel => 'Trailer';
+
+  @override
+  String get catalogCastTitle => 'Cast';
+
+  @override
+  String get catalogTrailerLoading => 'Preparing trailer…';
+
+  @override
+  String get catalogTrailerUnavailable => 'Trailer could not be played here.';
+
+  @override
+  String get catalogOpenInBrowser => 'Open in browser';
 }
