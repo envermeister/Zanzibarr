@@ -101,6 +101,17 @@ fn parse_url(url: &str) -> Result<ParsedUrl<'_>, HttpError> {
     })
 }
 
+/// İki URL aynı HTTP origin'ine mi ait? Kimlik bilgisi yalnızca bu durumda
+/// bir bağlantıdan diğerine taşınabilir; yol ve sorgu karşılaştırılmaz.
+pub(crate) fn same_origin(a: &str, b: &str) -> bool {
+    match (parse_url(a), parse_url(b)) {
+        (Ok(a), Ok(b)) => {
+            a.https == b.https && a.port == b.port && a.host.eq_ignore_ascii_case(b.host)
+        }
+        _ => false,
+    }
+}
+
 /// 3xx `Location` değerini tam URL'ye çözer. Mutlak URL'ler olduğu gibi
 /// döner; kök-göreli ve yol-göreli biçimler yönlendiren URL'ye göre kurulur.
 fn resolve_redirect(base: &ParsedUrl, location: &str) -> Result<String, HttpError> {

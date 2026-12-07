@@ -220,12 +220,10 @@ pub fn search_sources(
     offset: u32,
 ) -> Result<SearchPageDto, String> {
     let mut indexers = indexers.unwrap_or_default();
-    indexers.retain(|config| {
-        !config.base_url.trim().is_empty() && !config.api_key.trim().is_empty()
-    });
-    let easynews = easynews.filter(|config| {
-        !config.username.trim().is_empty() && !config.password.is_empty()
-    });
+    indexers
+        .retain(|config| !config.base_url.trim().is_empty() && !config.api_key.trim().is_empty());
+    let easynews =
+        easynews.filter(|config| !config.username.trim().is_empty() && !config.password.is_empty());
     if indexers.is_empty() && easynews.is_none() {
         return Err("no search source configured".to_string());
     }
@@ -328,6 +326,47 @@ pub fn search_sources(
     })
 }
 
+/// NZB bağlantısındaki kimlik parametresini profildeki anahtarla kurar.
+/// StreamNZB gibi proxy'ler anahtarı genelde feed'e gömer; boş, bayat veya
+/// farklı yazılmış (`apiKey`/`api_key`) değerler de arama yapan aynı hesapla
+/// düzeltilir. Anahtar yalnızca indexer ile aynı origin'e gönderilir.
+fn with_indexer_api_key(config: &IndexerConfigDto, nzb_url: &str) -> String {
+    if config.api_key.is_empty() || !http::same_origin(&config.base_url, nzb_url) {
+        return nzb_url.to_string();
+    }
+
+    let encoded_key = newznab::percent_encode(&config.api_key);
+    let (without_fragment, fragment) = nzb_url
+        .split_once('#')
+        .map_or((nzb_url, None), |(head, tail)| (head, Some(tail)));
+    let (path, query) = without_fragment
+        .split_once('?')
+        .map_or((without_fragment, ""), |(path, query)| (path, query));
+    let mut parameters = Vec::new();
+    let mut key_written = false;
+    for parameter in query.split('&').filter(|part| !part.is_empty()) {
+        let name = parameter.split('=').next().unwrap_or_default();
+        if name.eq_ignore_ascii_case("apikey") || name.eq_ignore_ascii_case("api_key") {
+            if !key_written {
+                parameters.push(format!("apikey={encoded_key}"));
+                key_written = true;
+            }
+        } else {
+            parameters.push(parameter.to_string());
+        }
+    }
+    if !key_written {
+        parameters.push(format!("apikey={encoded_key}"));
+    }
+
+    let mut result = format!("{path}?{}", parameters.join("&"));
+    if let Some(fragment) = fragment {
+        result.push('#');
+        result.push_str(fragment);
+    }
+    result
+}
+
 /// Arama sonucunun NZB'sini geçici dizine indirir ve dosya yolunu döndürür.
 /// Yanıtın gerçekten NZB olduğu kök öğe kokusuyla doğrulanır; HTML hata
 /// sayfaları oynatıcıya kadar ilerleyemez.
@@ -342,17 +381,7 @@ pub fn newznab_download_nzb(
     suggested_name: String,
     download_dir: Option<String>,
 ) -> Result<String, String> {
-    // Bazı indexer'lar feed'deki bağlantıya anahtarı gömmez.
-    let url = if nzb_url.contains("apikey=") || config.api_key.is_empty() {
-        nzb_url
-    } else {
-        let separator = if nzb_url.contains('?') { '&' } else { '?' };
-        format!(
-            "{nzb_url}{separator}apikey={}",
-            newznab::percent_encode(&config.api_key)
-        )
-    };
-
+    let url = with_indexer_api_key(&config, &nzb_url);
     let body = fetch_checked(&url, MAX_NZB_BYTES, DOWNLOAD_TIMEOUT)?;
     let looks_nzb = body
         .get(..4096)
@@ -362,7 +391,8 @@ pub fn newznab_download_nzb(
     }
 
     let dir = download_dir_path(download_dir);
-    std::fs::create_dir_all(&dir).map_err(|error| format!("could not create temp directory: {error}"))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("could not create temp directory: {error}"))?;
     let filename = format!(
         "{}-{}.nzb",
         sanitize_filename(&suggested_name),
@@ -412,8 +442,14 @@ mod tests {
 
     #[test]
     fn dosya_adi_temizligi() {
-        assert_eq!(sanitize_filename("Fight.Club.1999-GROUP"), "Fight.Club.1999-GROUP");
-        assert_eq!(sanitize_filename("a/b\\c:d*e?f\"g<h>i|j"), "a_b_c_d_e_f_g_h_i_j");
+        assert_eq!(
+            sanitize_filename("Fight.Club.1999-GROUP"),
+            "Fight.Club.1999-GROUP"
+        );
+        assert_eq!(
+            sanitize_filename("a/b\\c:d*e?f\"g<h>i|j"),
+            "a_b_c_d_e_f_g_h_i_j"
+        );
         assert_eq!(sanitize_filename("   "), "arama-sonucu");
         assert_eq!(sanitize_filename("...___"), "arama-sonucu");
         assert_eq!(sanitize_filename(&"x".repeat(200)).len(), 60);
@@ -430,6 +466,60 @@ mod tests {
         let fallback = std::env::temp_dir().join("zanzibarr-nzb");
         assert_eq!(download_dir_path(None), fallback);
         assert_eq!(download_dir_path(Some("   ".into())), fallback);
+    }
+
+    #[test]
+    fn indirme_anahtari_parametre_bazinda_yenilenir() {
+        let config = IndexerConfigDto {
+            id: "streamnzb".to_string(),
+            base_url: "http://localhost:6767/newznab".to_string(),
+            api_key: "current key+&".to_string(),
+        };
+        assert_eq!(
+            with_indexer_api_key(
+                &config,
+                "http://LOCALHOST:6767/newznab/api?apikey=stale&id=sealed&t=get"
+            ),
+            "http://LOCALHOST:6767/newznab/api?apikey=current%20key%2B%26&id=sealed&t=get"
+        );
+        // Diğer yazımlar ve yinelenen kimlikler tek geçerli anahtara indirgenir.
+        assert_eq!(
+            with_indexer_api_key(
+                &config,
+                "http://localhost:6767/newznab/api?apiKey=old&t=get&api_key=older&id=x"
+            ),
+            "http://localhost:6767/newznab/api?apikey=current%20key%2B%26&t=get&id=x"
+        );
+        // Başka parametrenin değerindeki "apikey=" anahtar varmış gibi sayılmaz.
+        assert_eq!(
+            with_indexer_api_key(
+                &config,
+                "http://localhost:6767/newznab/api?t=get&id=apikey=not-a-key"
+            ),
+            "http://localhost:6767/newznab/api?t=get&id=apikey=not-a-key&apikey=current%20key%2B%26"
+        );
+    }
+
+    #[test]
+    fn indirme_anahtari_baska_origine_sizmaz() {
+        let config = IndexerConfigDto {
+            id: "streamnzb".to_string(),
+            base_url: "http://localhost:6767/newznab".to_string(),
+            api_key: "current".to_string(),
+        };
+        for url in [
+            "http://localhost:6768/newznab/api?t=get&id=x",
+            "http://other.example/newznab/api?t=get&id=x&apikey=stale",
+            "not-a-url",
+        ] {
+            assert_eq!(with_indexer_api_key(&config, url), url);
+        }
+        let no_key = IndexerConfigDto {
+            api_key: String::new(),
+            ..config
+        };
+        let url = "http://localhost:6767/newznab/api?t=get&id=x&apikey=stale";
+        assert_eq!(with_indexer_api_key(&no_key, url), url);
     }
 
     // ---- search_sources: cok kaynakli arama (yerel sunucularla) ----------
@@ -455,6 +545,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn streamnzb_indirmesinde_bayet_anahtar_yerine_profil_anahtari_kullanilir() {
+        let nzb: &'static str = Box::leak(
+            format!(
+                "<?xml version=\"1.0\"?><nzb><!--{}--></nzb>",
+                "x".repeat(4096)
+            )
+            .into_boxed_str(),
+        );
+        let response = http_wrap(nzb);
+        let (port, captured) = spawn_responder(response);
+        let mut config = local_indexer_config(port);
+        config.api_key = "current key".to_string();
+        let dir = std::env::temp_dir().join(format!(
+            "zanzibarr-newznab-download-test-{}-{port}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = newznab_download_nzb(
+            config,
+            format!("http://127.0.0.1:{port}/newznab/api?apikey=stale&id=sealed&t=get"),
+            "Movie.2024".to_string(),
+            Some(dir.to_string_lossy().into_owned()),
+        )
+        .unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains("<nzb"));
+        let request = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
+        assert!(
+            request
+                .starts_with("GET /newznab/api?apikey=current%20key&id=sealed&t=get HTTP/1.1\r\n"),
+            "unexpected request target"
+        );
+        assert!(!request.contains("apikey=stale"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn local_easynews_config(port: u16) -> crate::api::easynews::EasynewsConfigDto {
         crate::api::easynews::EasynewsConfigDto {
             base_url: format!("http://127.0.0.1:{port}"),
@@ -476,7 +602,7 @@ mod tests {
   </channel>
 </rss>"#;
 
-        /// İkinci indexer yanıtı: aynı release kopyası + benzersiz bir sonuç.
+    /// İkinci indexer yanıtı: aynı release kopyası + benzersiz bir sonuç.
     /// Çoklu indexer dedup'ı iki durumda birlikte sınar.
     const MERGE_RSS2: &str = r#"<?xml version="1.0"?>
 <rss version="2.0">
@@ -496,7 +622,7 @@ mod tests {
   </channel>
 </rss>"#;
 
-const MERGE_JSON: &str = r#"{"results": 2, "data": [
+    const MERGE_JSON: &str = r#"{"results": 2, "data": [
         {"hash": "e1", "fn": "Movie.2024.2160p.WEB-DL.HEVC-GRP", "extension": ".mkv",
          "size": 16106127360, "type": "VIDEO", "sig": "sig-bir"},
         {"hash": "e2", "fn": "Dizi.S01E01.1080p.WEB-DL-GRP", "extension": ".mkv",
@@ -637,8 +763,7 @@ const MERGE_JSON: &str = r#"{"results": 2, "data": [
 
     #[test]
     fn search_sources_indexerlerden_biri_duserse_kalan_doner() {
-        let (dead_port, _c1) =
-            spawn_responder("HTTP/1.1 500 Broken\r\nContent-Length: 0\r\n\r\n");
+        let (dead_port, _c1) = spawn_responder("HTTP/1.1 500 Broken\r\nContent-Length: 0\r\n\r\n");
         let (alive_port, _c2) = spawn_responder(http_wrap(MERGE_RSS));
 
         let page = search_sources(
