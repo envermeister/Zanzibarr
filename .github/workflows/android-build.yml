@@ -27,6 +27,34 @@ jobs:
       - name: NDK yolunu ayarla
         run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
 
+      - name: Prepare persistent Android release signing
+        env:
+          ZANZIBARR_ANDROID_KEYSTORE_BASE64: ${{ secrets.ZANZIBARR_ANDROID_KEYSTORE_BASE64 }}
+          ZANZIBARR_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ZANZIBARR_ANDROID_KEYSTORE_PASSWORD }}
+          ZANZIBARR_ANDROID_KEY_PASSWORD: ${{ secrets.ZANZIBARR_ANDROID_KEY_PASSWORD }}
+          ZANZIBARR_ANDROID_KEY_ALIAS: ${{ secrets.ZANZIBARR_ANDROID_KEY_ALIAS }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+
+          names = [
+              "ZANZIBARR_ANDROID_KEYSTORE_BASE64",
+              "ZANZIBARR_ANDROID_KEYSTORE_PASSWORD",
+              "ZANZIBARR_ANDROID_KEY_PASSWORD",
+              "ZANZIBARR_ANDROID_KEY_ALIAS",
+          ]
+          missing = [name for name in names if not os.environ.get(name)]
+          if missing:
+              raise SystemExit("Missing Android signing secrets: " + ", ".join(missing))
+          path = Path(os.environ["RUNNER_TEMP"]) / "zanzibarr-release.keystore"
+          path.write_bytes(base64.b64decode(os.environ["ZANZIBARR_ANDROID_KEYSTORE_BASE64"], validate=True))
+          path.chmod(0o600)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"ZANZIBARR_ANDROID_KEYSTORE_PATH={path}\n")
+          PY
+
       - name: flutter pub get
         run: flutter pub get
 
@@ -36,6 +64,15 @@ jobs:
       # Paylaşım için tek dosya: yanlış ABI seçimini ortadan kaldırır.
       - name: flutter build apk (release, evrensel)
         run: flutter build apk --release
+
+      - name: Verify release signing continuity
+        run: |
+          tools/verify_android_signing.sh \
+            "91b2cb881ddc26b43eae6e50ce64650cb6437f709ee53a03d4a53f7db48f8510" \
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            build/app/outputs/flutter-apk/app-x86_64-release.apk \
+            build/app/outputs/flutter-apk/app-release.apk
 
       # TV box'lar için anlaşılır adlarla tek zip.
       - name: Paketle (zip)
@@ -52,3 +89,10 @@ jobs:
           name: zanzibarr-android
           path: zanzibarr-android.zip
           retention-days: 14
+
+      - name: Remove temporary release keystore
+        if: always()
+        run: |
+          if [[ -n "${ZANZIBARR_ANDROID_KEYSTORE_PATH:-}" ]]; then
+            rm -f -- "$ZANZIBARR_ANDROID_KEYSTORE_PATH"
+          fi

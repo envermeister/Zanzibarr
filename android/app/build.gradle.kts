@@ -25,11 +25,37 @@ android {
         versionName = flutter.versionName
     }
 
+    // CI supplies a persistent release identity through the environment. Local
+    // development keeps Flutter's debug fallback, but CI fails before a build
+    // when any secret is missing (see docs/BUILDING.android.md).
+    val releaseStorePath = System.getenv("ZANZIBARR_ANDROID_KEYSTORE_PATH")
+    val releaseStorePassword = System.getenv("ZANZIBARR_ANDROID_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("ZANZIBARR_ANDROID_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("ZANZIBARR_ANDROID_KEY_PASSWORD")
+    val hasPersistentReleaseSigning = listOf(
+        releaseStorePath,
+        releaseStorePassword,
+        releaseKeyAlias,
+        releaseKeyPassword,
+    ).all { !it.isNullOrBlank() }
+    if (hasPersistentReleaseSigning) {
+        signingConfigs.create("persistentRelease") {
+            storeFile = file(releaseStorePath)
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Never replace this with another debug key on CI: Android requires
+            // the same certificate when updating an already-installed package.
+            signingConfig = if (hasPersistentReleaseSigning) {
+                signingConfigs.getByName("persistentRelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

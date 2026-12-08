@@ -159,6 +159,8 @@ cargo test             # inside rust/ — engine side
 
 CI produces the Windows `.zip`, Linux `.tar.gz`, Android `.apk` and iOS (unsigned `.ipa`) release artifacts (see `.github/workflows/`). The macOS Apple Silicon `.zip` is built locally, Developer ID signed, notarized and stapled before upload.
 
+Android release signing, CI verification and the one-time migration from legacy debug-signed installations are documented in [`docs/BUILDING.android.md`](docs/BUILDING.android.md). The universal APK is still produced, but APK architecture selection does not bypass Android's certificate-continuity rule.
+
 Samsung Tizen 6.0/10.0 and LG webOS 26 build instructions, native player limitations and package verification are documented in [`docs/BUILDING.tv.md`](docs/BUILDING.tv.md). The three TV packages have passed CI and independent ABI/package checks; physical Samsung/LG device validation is still pending.
 
 The **Linux** build links against the system libmpv — install the runtime first (`sudo apt install libmpv2` on Ubuntu/Debian; DV tone-mapping needs a libplacebo-enabled build, which Ubuntu 24.04 ships). Detailed notes: [`docs/BUILDING.linux.md`](docs/BUILDING.linux.md).
