@@ -38,6 +38,9 @@ android {
         releaseKeyAlias,
         releaseKeyPassword,
     ).all { !it.isNullOrBlank() }
+    require(System.getenv("CI") != "true" || hasPersistentReleaseSigning) {
+        "Persistent Android signing secrets are required for CI release builds"
+    }
     if (hasPersistentReleaseSigning) {
         signingConfigs.create("persistentRelease") {
             storeFile = file(releaseStorePath)

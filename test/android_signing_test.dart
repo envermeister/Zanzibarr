@@ -18,6 +18,12 @@ void main() {
     // Local development remains convenient; the workflow itself must fail on
     // missing secrets before any release APK can be packaged.
     expect(gradle, contains('signingConfigs.getByName("debug")'));
+    expect(
+      gradle,
+      contains(
+        'Persistent Android signing secrets are required for CI release builds',
+      ),
+    );
 
     final workflow = File(
       '.github/workflows/android-build.yml',
@@ -25,6 +31,12 @@ void main() {
     expect(workflow, contains('Prepare persistent Android release signing'));
     expect(workflow, contains('Missing Android signing secrets:'));
     expect(workflow, contains('Android keystore certificate verified:'));
+    expect(
+      workflow,
+      contains('    env:\n      ZANZIBARR_ANDROID_KEYSTORE_BASE64:'),
+      reason:
+          'Gradle build steps need the job-level signing secrets, not only the prepare step',
+    );
     expect(workflow, contains('Verify release signing continuity'));
     expect(workflow, contains('tools/verify_android_signing.sh'));
     expect(workflow, contains('if: always()'));
