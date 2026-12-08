@@ -18,8 +18,13 @@ if [[ -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
 fi
 
 for APK in "$@"; do
-  ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}')"
-  ACTUAL="$(printf '%s' "$ACTUAL" | tr '[:upper:]' '[:lower:]')"
+  OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
+  ACTUAL="$(printf '%s\n' "$OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u | tr '[:upper:]' '[:lower:]')"
+  if [[ -z "$ACTUAL" ]]; then
+    echo "error: no certificate SHA-256 digest found in apksigner output for $APK" >&2
+    printf '%s\n' "$OUTPUT" >&2
+    exit 1
+  fi
   if [[ "$ACTUAL" != "$EXPECTED" ]]; then
     echo "error: unexpected signing certificate in $APK" >&2
     echo "expected: $EXPECTED" >&2

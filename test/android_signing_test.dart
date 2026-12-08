@@ -39,6 +39,34 @@ void main() {
     );
   });
 
+  test(
+    'Android signing verifier accepts build-tools 36 and 37 output formats',
+    () {
+      const certificate =
+          '91b2cb881ddc26b43eae6e50ce64650cb6437f709ee53a03d4a53f7db48f8510';
+      final work = Directory.systemTemp.createTempSync('zanzibarr-apksigner');
+      try {
+        final apk = File('${work.path}/app.apk')..writeAsStringSync('fixture');
+        final fake = File('${work.path}/apksigner');
+        for (final prefix in ['Signer #1', 'V2 Signer', 'V3.0 Signer']) {
+          fake.writeAsStringSync(
+            '#!/usr/bin/env bash\n'
+            "printf '%s\\n' '$prefix: certificate SHA-256 digest: $certificate'\n",
+          );
+          Process.runSync('chmod', ['+x', fake.path]);
+          final result = Process.runSync(
+            'tools/verify_android_signing.sh',
+            [certificate, apk.path],
+            environment: {...Platform.environment, 'APKSIGNER': fake.path},
+          );
+          expect(result.exitCode, 0, reason: '$prefix: ${result.stderr}');
+        }
+      } finally {
+        work.deleteSync(recursive: true);
+      }
+    },
+  );
+
   test('Android signing verifier has valid shell syntax', () {
     final result = Process.runSync('bash', [
       '-n',
