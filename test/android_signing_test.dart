@@ -24,6 +24,7 @@ void main() {
     ).readAsStringSync();
     expect(workflow, contains('Prepare persistent Android release signing'));
     expect(workflow, contains('Missing Android signing secrets:'));
+    expect(workflow, contains('Android keystore certificate verified:'));
     expect(workflow, contains('Verify release signing continuity'));
     expect(workflow, contains('tools/verify_android_signing.sh'));
     expect(workflow, contains('if: always()'));

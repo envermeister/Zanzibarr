@@ -36,8 +36,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import base64
+          import hashlib
           import os
           from pathlib import Path
+          import re
+          import subprocess
 
           names = [
               "ZANZIBARR_ANDROID_KEYSTORE_BASE64",
@@ -51,6 +54,26 @@ jobs:
           path = Path(os.environ["RUNNER_TEMP"]) / "zanzibarr-release.keystore"
           path.write_bytes(base64.b64decode(os.environ["ZANZIBARR_ANDROID_KEYSTORE_BASE64"], validate=True))
           path.chmod(0o600)
+          exported = subprocess.run(
+              [
+                  "keytool", "-exportcert", "-rfc",
+                  "-keystore", str(path),
+                  "-alias", os.environ["ZANZIBARR_ANDROID_KEY_ALIAS"],
+              ],
+              input=os.environ["ZANZIBARR_ANDROID_KEYSTORE_PASSWORD"] + "\n",
+              text=True,
+              capture_output=True,
+              check=True,
+          ).stdout
+          match = re.search(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", exported, re.S)
+          if not match:
+              raise SystemExit("Could not export the Android signing certificate")
+          der = base64.b64decode(re.sub(r"\s", "", match.group(1)))
+          fingerprint = hashlib.sha256(der).hexdigest()
+          expected = "91b2cb881ddc26b43eae6e50ce64650cb6437f709ee53a03d4a53f7db48f8510"
+          if fingerprint != expected:
+              raise SystemExit(f"Android keystore certificate mismatch: expected {expected}, got {fingerprint}")
+          print(f"Android keystore certificate verified: {fingerprint}")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"ZANZIBARR_ANDROID_KEYSTORE_PATH={path}\n")
           PY

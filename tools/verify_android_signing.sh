@@ -22,6 +22,8 @@ for APK in "$@"; do
   ACTUAL="$(printf '%s' "$ACTUAL" | tr '[:upper:]' '[:lower:]')"
   if [[ "$ACTUAL" != "$EXPECTED" ]]; then
     echo "error: unexpected signing certificate in $APK" >&2
+    echo "expected: $EXPECTED" >&2
+    echo "actual:   $ACTUAL" >&2
     exit 1
   fi
   printf 'Android signing certificate verified: %s\n' "$(basename "$APK")"
