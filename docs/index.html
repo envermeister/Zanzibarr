@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Zanzibarr — Stream anything from Usenet</title>
-<meta name="description" content="Zanzibarr v2.2 streams NZB content without downloading — desktop, Android, Samsung Tizen TV and LG webOS. Native TV playback, low-memory streaming, multi-source search, episode queue and OpenSubtitles. Free and open source.">
+<meta name="description" content="Zanzibarr v2.3 streams NZB content without downloading — TMDB/OMDb metadata, a local tracking catalog, desktop, Android, Samsung Tizen TV and LG webOS. Free and open source.">
 <meta property="og:title" content="Zanzibarr">
 <meta property="og:description" content="Stream anything from Usenet. Own nothing. Wait for nothing.">
 <meta property="og:image" content="screenshots/home_dark.png">
@@ -264,7 +264,7 @@
       </a>
     </div>
     <div class="hero-demo">
-      <img src="screenshots/demo.gif" alt="Zanzibarr v2.2 walkthrough — search with health badges, play, and continue to the next episode">
+      <img src="screenshots/demo.gif" alt="Zanzibarr walkthrough — search with health badges, play, and continue to the next episode">
     </div>
   </header>
 
@@ -328,14 +328,14 @@
 
   <section class="wrap">
     <p class="kicker">What's new</p>
-    <h2>{{ version }} — tabs, browser handoff and first-segment fix</h2>
+    <h2>{{ version }} — TMDB catalog, metadata and compatibility</h2>
     <ul class="road">
-      <li class="done"><b>First-segment deadlock fixed</b> — cache hits release the NNTP mutex before prefetch, addressing the v2.1 startup stall on macOS and Linux</li>
-      <li class="done"><b>Desktop multi-tab playback</b> — up to four independent sessions with per-tab connection budgets, duplicate focus, background pause/resume and right-click Open in new tab</li>
-      <li class="done"><b>Open in Browser</b> — external Chrome/Brave playback from the active loopback range server, with local pause and no LAN token sharing</li>
-      <li class="done"><b>Sharpening + frame interpolation</b> — native mpv controls join quality upscaling without replacing Dolby Vision processing</li>
-      <li class="done"><b>Independent concurrent sessions</b> — streaming and repair use session-ID maps, HDR10+ is session-scoped and history writes are serialized</li>
-      <li class="done"><b>Everything from v2.1 remains included</b> — native TV packages, low-memory playback, playback defaults, OK-to-edit fields, RAR QuickOpen and Android fontconfig fallback</li>
+      <li class="done"><b>TMDB + OMDb metadata</b> — cached posters, ratings, genres, runtime and detail sheets in search, with keychain-backed user API keys and no playback dependency</li>
+      <li class="done"><b>TMDB catalog + local tracking</b> — localized shelves, cast/season details, watched movies and episodes, plus original-English-title indexer searches</li>
+      <li class="done"><b>Trailer support</b> — desktop caches 720–1080p-preferred trailers for in-app playback through yt-dlp + ffmpeg; mobile and native TV keep browser fallback</li>
+      <li class="done"><b>Linux H/W rendering</b> — isolated-EGL media_kit video avoids the silent CPU-upload fallback while keeping Impeller enabled</li>
+      <li class="done"><b>Shield + D-pad compatibility</b> — a scoped NVIDIA Shield black-video workaround, direct tuning access, visible decoding recovery and slider focus exits</li>
+      <li class="done"><b>StreamNZB NZB grabs repaired</b> — sealed Newznab links renew stale/missing credentials from the originating profile without leaking keys across origins</li>
     </ul>
     <p class="section-sub"><a :href="repoUrl + '/releases/latest'" target="_blank" rel="noopener">Full release notes on GitHub →</a></p>
   </section>
@@ -394,7 +394,7 @@ const icon = (path) => `<svg viewBox="0 0 24 24">${path}</svg>`;
 createApp({
   data() {
     return {
-      version: 'v2.2',
+      version: 'v2.3',
       repoUrl: 'https://github.com/envermeister/zanzibarr',
       features: [
         {
@@ -406,6 +406,11 @@ createApp({
           title: 'Every source, one search',
           body: 'Query multiple Newznab profiles in parallel — including Prowlarr and NZBHydra2 — with automatic Easynews web search, cross-source dedup and recent/saved query chips.',
           icon: icon('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>'),
+        },
+        {
+          title: 'Discover, track, then stream',
+          body: 'Browse TMDB shelves and full title/season details, enrich search with OMDb, keep a local watched library and launch indexer searches using the original English title.',
+          icon: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5M10 13l4 2.5-4 2.5z" fill="currentColor" stroke="none"/>'),
         },
         {
           title: 'Health before playback',
@@ -517,7 +522,7 @@ createApp({
         },
         {
           name: 'Android TV',
-          meta: 'Leanback launcher & D-pad friendly. Sideload the APK (tested on Homatics Box R 4K Plus).',
+          meta: 'Leanback launcher, D-pad friendly settings and a scoped NVIDIA Shield compatibility fallback. Sideload arm64 APK.',
           label: 'zanzibarr-android-arm64-v8a.apk',
           url: 'https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-android-arm64-v8a.apk',
           icon: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M8 21h8"/></svg>',
@@ -545,7 +550,7 @@ createApp({
         },
         {
           name: 'Linux',
-          meta: 'x64 tarball. Links the system libmpv — install libmpv2 first (Ubuntu 24.04 verified).',
+          meta: 'x64 tarball. Isolated-EGL H/W rendering; system libmpv2 required (Ubuntu 24.04 verified).',
           label: 'zanzibarr-linux-x64.tar.gz',
           url: 'https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-linux-x64.tar.gz',
           icon: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>',
@@ -588,14 +593,18 @@ createApp({
         { text: 'Multiple NNTP accounts + audio-language preference', done: true },
         { text: 'Runtime HDR10+ detection — passive HEVC ST 2094-40 scan', done: true },
         { text: 'macOS — Developer ID signed, notarized & stapled', done: true },
-        { text: 'Samsung Tizen TV + LG webOS 26 — native test-signed/test-development packages in v2.2; physical-device testing next', done: true },
+        { text: 'Samsung Tizen TV + LG webOS 26 — native test-signed/test-development packages in v2.3; physical-device testing next', done: true },
         { text: 'Low-memory Android TV playback + bounded lazy prefetch', done: true },
         { text: 'App-wide playback defaults + OK-to-edit Android TV text fields', done: true },
         { text: 'RAR QuickOpen/SERVICE compatibility + Android fontconfig fallback', done: true },
         { text: 'Desktop multi-tab playback + external browser handoff', done: true },
         { text: 'Sharpening + display-sync frame interpolation', done: true },
         { text: 'First-segment cache-mutex regression fix', done: true },
-        { text: 'TMDB / OMDb metadata', done: false },
+        { text: 'TMDB / OMDb metadata — cached search-card details with user keys in the OS keychain', done: true },
+        { text: 'TMDB catalog + local tracking library + trailer flow', done: true },
+        { text: 'Linux isolated-EGL H/W video with Impeller', done: true },
+        { text: 'NVIDIA Shield black-video fallback + D-pad slider/tuning access', done: true },
+        { text: 'StreamNZB sealed NZB grabs with same-origin credential renewal', done: true },
         { text: 'iOS TestFlight & Android TV Play Store distribution', done: false },
         { text: 'Sleep timer', done: false },
       ],

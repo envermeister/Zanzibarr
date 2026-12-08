@@ -13,7 +13,7 @@
   <a href="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml"><img src="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml/badge.svg" alt="Android build"></a>
   <a href="https://github.com/envermeister/zanzibarr/releases/latest"><img src="https://img.shields.io/github/v/release/envermeister/zanzibarr?label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20Android%20TV%20%C2%B7%20iOS%20%C2%B7%20Tizen%20%C2%B7%20webOS-blue" alt="platforms">
-  <img src="https://img.shields.io/badge/tests-339%20Rust%20%2B%20299%20Flutter-brightgreen" alt="tests">
+  <img src="https://img.shields.io/badge/tests-342%20Rust%20%2B%20354%20Flutter-brightgreen" alt="tests">
   <a href="https://buymeacoffee.com/envermeister"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%20Zanzibarr-FFDD00?logo=buy-me-a-coffee&logoColor=black" alt="Support on Buy Me a Coffee"></a>
   <a href="https://ko-fi.com/envermeister"><img src="https://img.shields.io/badge/Ko--fi-support%20Zanzibarr-F16061?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -46,16 +46,16 @@ Zanzibarr turns Usenet into your personal streaming library. Point it at any `.n
   <p align="center"><img src="docs/screenshots/home_light.png" alt="Home — light" width="720"></p>
 </details>
 
-## New in v2.2
+## New in v2.3
 
-- **First-segment playback regression fixed** — a cache-hit no longer holds the NNTP cache mutex while scheduling prefetch. The v2.1 startup deadlock that could leave playback stuck on “Fetching first segment / Learning layout” is covered by a timeout regression test.
-- **Desktop multi-tab playback** — open up to four independent player tabs from search (including right-click). Each tab keeps its own Rust stream session, position and history; duplicate NZBs focus the existing tab, background tabs pause/resume, and closing one tab stops only that session.
-- **Open in Browser** — hand the active loopback stream to Chrome, Brave or another external browser while keeping the Rust range server alive for seeking. Local playback pauses; browser codec support varies, and the token-bearing LAN/cast URL is never shared.
-- **Native video processing** — existing quality upscaling is joined by bounded sharpening and mpv display-sync interpolation controls. No motion-compensated Framegen claim, and the Dolby Vision filter graph is preserved.
-- **Concurrent-session correctness** — streaming and PAR2 repair APIs use session-ID maps instead of cancelling older sessions, HDR10+ detection is session-scoped, same-NZB repairs are guarded and history writes are serialized across tabs.
-- **Everything from v2.1 remains included** — native Samsung/LG TV packages, low-memory playback, playback defaults, OK-to-edit TV fields, RAR QuickOpen compatibility and Android fontconfig subtitle fallback.
+- **TMDB + OMDb metadata in search** — release names resolve to cached poster thumbnails, ratings, genres, runtime and a details sheet with optional IMDb/Metascore/director/cast enrichment. Add your own TMDB key in Settings; OMDb is optional, secrets stay in the OS keychain and playback never waits for metadata.
+- **TMDB catalog + local tracking library** — browse localized movie/series shelves, inspect cast and season details, track titles and mark movies or individual episodes watched. Indexer searches always use the original English title (`Title Year` or `Title SxxExx`) while the catalog stays localized.
+- **In-app trailers on desktop** — yt-dlp + ffmpeg cache one 720–1080p-preferred file for repeat playback. Mobile and native TV profiles retain the external-browser fallback without requiring media_kit.
+- **Linux H/W video** — the vendored media_kit_video isolated-EGL fix keeps Impeller enabled and avoids the Flutter 3.38+ silent software-rendering fallback. Linux still uses system libmpv.
+- **NVIDIA Shield compatibility + D-pad repair** — a Shield-only Impeller fallback addresses the upstream black-video/ImageReader path; Tune opens settings directly, slider focus traps are removed and software-decoding choices survive inactive DV resets.
+- **StreamNZB NZB grab fix** — missing, stale or alias API-key parameters are renewed from the profile that produced the result, only on the same origin. Sealed `t=get` links work without forwarding credentials to external hosts.
 
-Read the [full v2.2 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.2).
+Read the [full v2.3 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.3).
 
 ## Why Zanzibarr is different
 
@@ -64,6 +64,9 @@ The Rust engine maps every seek position to the exact Usenet segments that hold 
 
 **Find it and play it — without leaving the app**
 Connect multiple Newznab-compatible indexers — including Prowlarr and NZBHydra2 endpoints — and Zanzibarr searches every enabled profile in parallel. Easynews web search joins automatically when Easynews is your active provider, duplicates collapse into one result, and recent/saved searches are one chip away. Release names become quality badges (2160p · HEVC · DV · HDR10+ · TrueHD · Atmos · group); a single tap streams the NZB straight into the player.
+
+**Discover a title, track your progress**
+The TMDB catalog offers localized movie/series shelves, search, cast and season details, while OMDb can enrich search results with IMDb and Metascore data. Track titles and watched episodes locally, then send the original English movie title/year or episode code to your configured indexers. Your TMDB/OMDb keys remain in the OS keychain; the tracking library never requires an online account.
 
 **Check health before committing**
 A capped, time-boxed sample of NNTP `STAT` responses, NZB structure and PAR2 recovery capacity produces Good / Repairable / Risky / Incomplete badges before playback. No article bodies are downloaded for the pre-check, and its NZB is reused when you press play.
@@ -101,7 +104,7 @@ Search OpenSubtitles from the player by release name and moviehash, filter by la
 14 fully localized interfaces: English, Türkçe, Español, Deutsch, Français, Português, Italiano, Русский, 中文, 日本語, 한국어, हिन्दी, العربية and فارسی — with proper RTL layout. Dark and light themes, of course.
 
 **Built for the couch and the desk**
-Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.2 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
+Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.3 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
 
 **Your credentials stay yours**
 Your Usenet, indexer and OpenSubtitles logins live exclusively in the operating system's secure keychain — never in files, never in logs, never on a server. Save multiple NNTP accounts and make one active for streaming, or keep several indexers enabled for search. Zanzibarr is fully on-device: no Zanzibarr accounts, no telemetry, no cloud.
@@ -129,7 +132,7 @@ Everything heavy — parsing, decoding, archive surgery, NNTP networking — is 
 
 1. Grab the latest build for your platform from [Releases](https://github.com/envermeister/zanzibarr/releases/latest) (Windows `.zip`, signed/notarized macOS `.zip`, Linux `.tar.gz`, Android `.apk` — pick `arm64-v8a` for most phones and TV boxes; unsigned iOS `.ipa` for sideloading). TV previews: [Samsung Tizen 6.0](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-6.0-arm.tpk), [Samsung Tizen 10 / 2026](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-10.0-arm.tpk) and [LG webOS 26](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-webos26-arm.ipk). The TPKs use a test signing profile and the IPK is a test-development package; physical Samsung/LG validation is still pending.
 2. Open the settings gear and save your Usenet provider's NNTP host, port, username and password. Add named backup accounts if you like; the saved account becomes active and secrets stay in the OS keychain.
-3. Optionally enable Newznab/Prowlarr/NZBHydra2 search profiles and configure an OpenSubtitles consumer API key.
+3. Optionally enable Newznab/Prowlarr/NZBHydra2 search profiles and configure an OpenSubtitles consumer API key. Add TMDB/OMDb keys under **Metadata** to enable search-card details, the catalog and local tracking library.
 4. Drop in any `.nzb` or tap a search result and press play. Multi-episode posts can continue automatically through the play queue.
 
 You need your own Usenet provider account and NZB sources — Zanzibarr is the player, not the library.
@@ -189,14 +192,18 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Audio-language preference — remembered and applied across queue episodes
 - [x] Runtime HDR10+ detection — passive HEVC ST 2094-40 scan without extra fetches
 - [x] Signed, notarized & stapled macOS Apple Silicon distribution
-- [x] Samsung Tizen TV (6.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.2; physical-device validation pending
+- [x] Samsung Tizen TV (6.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.3; physical-device validation pending
 - [x] Low-memory Android TV playback — smaller bounded caches/prefetch, two-connection profile and app-wide playback defaults
 - [x] Android TV text fields — D-pad focus without an unsolicited keyboard, OK to edit
 - [x] RAR QuickOpen/SERVICE tail compatibility + Android fontconfig subtitle fallback
 - [x] Desktop multi-tab playback — independent sessions, duplicate focus, background pause/resume and right-click new tab
 - [x] Open in Browser — loopback-only external browser handoff with local pause
 - [x] Sharpening + frame interpolation — native mpv controls alongside quality upscaling
-- [ ] TMDB + OMDb metadata
+- [x] TMDB + OMDb metadata — cached search-card posters, ratings and details with keychain-backed user keys
+- [x] TMDB catalog + local tracking — localized shelves, original-title indexer search, seasons and watched progress
+- [x] Linux isolated-EGL H/W video — Impeller-compatible media_kit rendering without the silent S/W fallback
+- [x] NVIDIA Shield compatibility — scoped black-video fallback, direct tuning and D-pad slider exits (physical confirmation pending)
+- [x] StreamNZB/Newznab grab repair — same-origin API-key renewal for sealed download links
 - [ ] iOS TestFlight distribution
 - [ ] Android TV Play Store listing
 - [ ] Sleep timer
