@@ -34,9 +34,9 @@ Do not generate or replace this identity during a routine release. Losing both b
 
 `.github/workflows/android-build.yml`:
 
-1. Validates that all four secrets exist, decodes the keystore into `$RUNNER_TEMP` with owner-only permissions and exports its path through `ZANZIBARR_ANDROID_KEYSTORE_PATH`.
+1. Exposes the signing secrets at job level so every Gradle build step receives the same identity, validates that all four values exist, decodes the keystore into `$RUNNER_TEMP` with owner-only permissions and exports its path through `ZANZIBARR_ANDROID_KEYSTORE_PATH`. The decoded keystore's public certificate is verified before compilation, and missing persistent signing is fatal under `CI=true`.
 2. Uses the persistent identity for split and universal release APKs through `android/app/build.gradle.kts`.
-3. Runs `tools/verify_android_signing.sh` against every APK before packaging. A missing secret, malformed keystore or unexpected certificate fails the build.
+3. Runs `tools/verify_android_signing.sh` against every APK before packaging. Both build-tools 36 (`Signer #1`) and 37 (`V2`/`V3` signer labels) output forms are covered by tests. A missing secret, malformed keystore or unexpected certificate fails the build.
 4. Removes the temporary keystore with an `always()` cleanup step. Secret values are never printed or placed in command arguments.
 
 Local development retains Flutter's debug signing fallback when the four environment variables are absent. Use the CI artifact when testing the release/update path; a locally debug-signed APK has a different identity and cannot update the CI-signed installation.
