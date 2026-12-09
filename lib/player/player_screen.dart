@@ -30,6 +30,7 @@ import '../tv_focus.dart';
 import 'advanced_playback_controller.dart';
 import 'browser_stream.dart';
 import 'entry_picker.dart';
+import 'dv_setup_coordinator.dart';
 import 'gyuni_player_controls.dart';
 import 'media_preferences.dart';
 import 'picture_in_picture_window.dart';
@@ -143,6 +144,7 @@ class PlayerScreenState extends State<PlayerScreen>
   late final Player _player;
   late final VideoController _videoController;
   late final AdvancedPlaybackController _playback;
+  late final DvSetupCoordinator _dvSetupCoordinator;
   late final PictureInPictureWindow _pictureInPictureWindow;
   late final PlaybackStartupGuard _startupGuard;
   late final MediaPreferencesStore _preferenceStore;
@@ -434,6 +436,7 @@ class PlayerScreenState extends State<PlayerScreen>
       ),
     );
     _playback = AdvancedPlaybackController(MediaKitPlaybackBackend(_player));
+    _dvSetupCoordinator = DvSetupCoordinator();
     _playback.onDvReshapeStatusChanged = _onDvReshapeStatusChanged;
     _pictureInPictureWindow =
         widget.pictureInPictureWindow ?? NativePictureInPictureWindow();
@@ -588,7 +591,9 @@ class PlayerScreenState extends State<PlayerScreen>
   /// tercihler (zoom, altyazı, renk) korunur ve yeniden uygulanır.
   Future<void> _openEntry(ProviderSettings settings, String? entryKey) async {
     // Bölüm geçişinde yalnız bu ekranın eski oturumu kapanır; diğer
-    // sekmelerin session'ları bağımsız kalır.
+    // sekmelerin session'ları bağımsız kalır. Önceki medyanın DV işi de
+    // yeni generation dışında kalır.
+    _dvSetupCoordinator.beginMedia();
     await _releaseNativeStream();
     _resolvedEntryKey = entryKey;
     _pendingErrorTimer?.cancel();
@@ -967,7 +972,9 @@ class PlayerScreenState extends State<PlayerScreen>
     );
     if (hasRealVideo) {
       _markPlaybackReady();
-      unawaited(_applyDolbyVisionReshapingIfNeeded());
+      unawaited(
+        _dvSetupCoordinator.runOnce(_applyDolbyVisionReshapingIfNeeded),
+      );
       _reassertAudioTrackOnAndroid(tracks);
       _applyPreferredAudioLanguage(tracks);
     }
@@ -999,12 +1006,20 @@ class PlayerScreenState extends State<PlayerScreen>
   /// bozuk renkleri düzeltmek için paketli FFmpeg'in libplacebo filtresini
   /// devreye alır. HDR10 baz katmanı taşıyan profillerde (P8 gibi) mevcut
   /// render yolu doğru çalıştığından filtre kapalı kalır.
-  Future<void> _applyDolbyVisionReshapingIfNeeded() async {
+  Future<void> _applyDolbyVisionReshapingIfNeeded(int generation) async {
     try {
       // Önceki bir içerikte filtre motoru kilitlediyse bu oturumda kapalı
       // tutulur; kullanıcı uygulamayı yeniden başlatınca tekrar denenir.
-      if (_playback.dvSessionBlacklisted) return;
+      if (_playback.dvSessionBlacklisted ||
+          _playback.androidCompatibilityMode ||
+          !_dvSetupCoordinator.isCurrent(generation)) {
+        return;
+      }
       final capabilities = await _playback.detectHdrCapabilities();
+      if (_playback.androidCompatibilityMode ||
+          !_dvSetupCoordinator.isCurrent(generation)) {
+        return;
+      }
       final needsReshape = capabilities.dolbyVisionProfile == 5;
       // Android'de reshape'i başlangıç penceresinde uygulamak, media_kit'in
       // yüzey yeniden kurulumu (SetSurfaceSize → VO re-init) ile çakışıp
@@ -1013,14 +1028,25 @@ class PlayerScreenState extends State<PlayerScreen>
       // ekrana düşene kadar beklenir, filtre ondan sonra uygulanır; mpv
       // oynatma sırasındaki vf değişimini güvenle işler.
       if (needsReshape && defaultTargetPlatform == TargetPlatform.android) {
+        var firstFrameReady = true;
         await _videoController.waitUntilFirstFrameRendered.timeout(
           const Duration(seconds: 20),
-          onTimeout: () {},
+          onTimeout: () => firstFrameReady = false,
         );
+        if (!firstFrameReady) return;
         // İlk-kare sinyali video-params'a bakar; VO'nun yüzey yeniden
         // kurulumu ondan SONRA tamamlanır. Kısa bir sükûnet payı bırakılır.
         await Future<void>.delayed(const Duration(milliseconds: 1200));
-        if (!mounted || _disposing) return;
+        if (!mounted ||
+            _disposing ||
+            _playback.androidCompatibilityMode ||
+            !_dvSetupCoordinator.isCurrent(generation)) {
+          return;
+        }
+      }
+      if (_playback.androidCompatibilityMode ||
+          !_dvSetupCoordinator.isCurrent(generation)) {
+        return;
       }
       await _playback.setDolbyVisionReshaping(needsReshape);
     } catch (_) {
@@ -3539,6 +3565,25 @@ class PlayerScreenState extends State<PlayerScreen>
                           ],
                         ),
                       ),
+                      if (defaultTargetPlatform == TargetPlatform.android) ...[
+                        _TuningRow(
+                          label: l10n.compatibilityPlaybackLabel,
+                          child: Switch(
+                            value: _playback.androidCompatibilityMode,
+                            autofocus: _touchPrimary,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (value) => unawaited(
+                              refresh(_setCompatibilityPlayback(value)),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          l10n.compatibilityPlaybackHint,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: Colors.white54),
+                        ),
+                      ],
                       _TuningRow(
                         label: l10n.decodingLabel,
                         child: Row(
@@ -3556,14 +3601,13 @@ class PlayerScreenState extends State<PlayerScreen>
                             const SizedBox(width: 8),
                             Switch(
                               value: _hardwareDecoding,
-                              // On TV the dialog opens directly at the black-
-                              // screen recovery control; OK toggles decoding.
-                              autofocus: _touchPrimary,
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
-                              onChanged: (value) => unawaited(
-                                refresh(_setHardwareDecoding(value)),
-                              ),
+                              onChanged: _playback.androidCompatibilityMode
+                                  ? null
+                                  : (value) => unawaited(
+                                      refresh(_setHardwareDecoding(value)),
+                                    ),
                             ),
                           ],
                         ),
@@ -3598,8 +3642,12 @@ class PlayerScreenState extends State<PlayerScreen>
                                 segment(HdrMode.dolbyVision, 'DV'),
                               ],
                               selected: {selection},
-                              onSelectionChanged: (value) =>
-                                  unawaited(refresh(_setHdrMode(value.single))),
+                              onSelectionChanged:
+                                  _playback.androidCompatibilityMode
+                                  ? null
+                                  : (value) => unawaited(
+                                      refresh(_setHdrMode(value.single)),
+                                    ),
                             );
                           },
                         ),
@@ -3695,6 +3743,16 @@ class PlayerScreenState extends State<PlayerScreen>
     await _runControl(
       () => _playback.setHdrMode(mode),
       onSuccess: () => _hdrMode = mode,
+    );
+  }
+
+  Future<void> _setCompatibilityPlayback(bool enabled) async {
+    await _runControl(
+      () => _playback.setAndroidCompatibilityMode(enabled),
+      onSuccess: () {
+        _hardwareDecoding = _playback.hardwareDecoding;
+        _hdrMode = _playback.hdrMode;
+      },
     );
   }
 

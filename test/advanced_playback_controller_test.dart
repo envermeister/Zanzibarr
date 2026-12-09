@@ -29,6 +29,7 @@ class _FakeBackend implements PlaybackBackend {
   final hangingProperties = <String>{};
 
   /// Taklit libmpv günlüğüne bir satır basar (DV izleme testleri).
+  final delayedProperties = <String, Completer<String>>{};
   void emitLog(String line) => logController.add(line);
 
   @override
@@ -46,6 +47,9 @@ class _FakeBackend implements PlaybackBackend {
       // Kilitli motor: sorgu sonsuza dek bekler (dvVerifyTimeout devreye
       // girsin diye asla tamamlanmayan future).
       return Completer<String>().future;
+    }
+    if (delayedProperties.containsKey(name)) {
+      return delayedProperties[name]!.future;
     }
     return readbackOverrides[name] ?? properties[name] ?? '';
   }
@@ -71,7 +75,9 @@ class _FakeBackend implements PlaybackBackend {
 }
 
 void main() {
-  test('SDR profili HDR içeriği bt.709 hedefine ton eşleyerek doğrulanır', () async {
+  test(
+    'SDR profili HDR içeriği bt.709 hedefine ton eşleyerek doğrulanır',
+    () async {
     final backend = _FakeBackend();
     final controller = AdvancedPlaybackController(backend);
 
@@ -96,7 +102,8 @@ void main() {
       'get:target-prim',
       'set:target-colorspace-hint=no',
     ]);
-  });
+    },
+  );
 
   test(
     'Usenet HTTP profili uzun beklemeyi tolere edip disk cache kapatıyor',
@@ -130,17 +137,11 @@ void main() {
 
     await controller.setLowMemoryBuffering(true);
     expect(backend.properties['demuxer-max-bytes'], '${8 * 1024 * 1024}');
-    expect(
-      backend.properties['demuxer-max-back-bytes'],
-      '${8 * 1024 * 1024}',
-    );
+    expect(backend.properties['demuxer-max-back-bytes'], '${8 * 1024 * 1024}');
 
     await controller.setLowMemoryBuffering(false);
     expect(backend.properties['demuxer-max-bytes'], '${32 * 1024 * 1024}');
-    expect(
-      backend.properties['demuxer-max-back-bytes'],
-      '${32 * 1024 * 1024}',
-    );
+    expect(backend.properties['demuxer-max-back-bytes'], '${32 * 1024 * 1024}');
   });
 
   test('libmpv sürümü native property üzerinden okunuyor', () async {
@@ -371,7 +372,9 @@ void main() {
     expect(backend.calls, hasLength(1));
   });
 
-  test('altyazı fontu katalog kimliğiyle fonts-dir ve aile adıyla uygulanır', () async {
+  test(
+    'altyazı fontu katalog kimliğiyle fonts-dir ve aile adıyla uygulanır',
+    () async {
     final backend = _FakeBackend();
     final controller = AdvancedPlaybackController(
       backend,
@@ -390,7 +393,8 @@ void main() {
     await controller.setSubtitleFont('bozuk-font');
     expect(controller.subtitleFont, 'sans');
     expect(backend.properties['sub-font'], 'Zanzibarr Sans');
-  });
+    },
+  );
 
   test('ses senkronu artı eksi beş saniyeyle sınırlı', () async {
     final backend = _FakeBackend();
@@ -488,7 +492,9 @@ void main() {
     await expectLater(controller.setSharpening(double.nan), throwsRangeError);
   });
 
-  test('frame interpolation aç/kapa mpv display-sync profilini uygular', () async {
+  test(
+    'frame interpolation aç/kapa mpv display-sync profilini uygular',
+    () async {
     final backend = _FakeBackend();
     final controller = AdvancedPlaybackController(backend);
 
@@ -508,7 +514,8 @@ void main() {
       'tscale': 'oversample',
     });
     expect(backend.properties.containsKey('vf'), isFalse);
-  });
+    },
+  );
 
   test(
     'audio presetleri yalnız sabit ve güvenli af değerleri kullanır',
@@ -655,7 +662,9 @@ void main() {
     expect(backend.calls, contains('set:target-colorspace-hint=yes'));
   });
 
-  test('donanım kod çözme anahtarı auto-safe ve yazılım arasında geçer', () async {
+  test(
+    'donanım kod çözme anahtarı auto-safe ve yazılım arasında geçer',
+    () async {
     // Android dışı platform beklentisi: test ortamı Android sayıldığından
     // açıkça masaüstü platformu sabitlenir.
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -669,7 +678,8 @@ void main() {
     expect(controller.hardwareDecoding, isTrue);
 
     expect(backend.calls, ['set:hwdec=no', 'set:hwdec=auto-safe']);
-  });
+    },
+  );
 
   test('Android\'de donanım kod çözme auto değeriyle açılır', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -682,7 +692,90 @@ void main() {
     expect(backend.calls, ['set:hwdec=auto']);
   });
 
-  test('Android\'de HTTP profili çözücü seviyesinde kare düşürmeyi açar', () async {
+  test('Android uyumluluk modu son durumda yazılım ve SDR uygular', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(backend);
+
+    await controller.setAndroidCompatibilityMode(true);
+
+    expect(controller.androidCompatibilityMode, isTrue);
+    expect(controller.hardwareDecoding, isFalse);
+    expect(controller.hdrMode, HdrMode.sdr);
+    expect(backend.properties['hwdec'], 'no');
+    expect(backend.properties['vf'], '');
+    expect(backend.properties['target-trc'], 'bt.1886');
+    expect(backend.properties['target-prim'], 'bt.709');
+    expect(backend.properties['target-colorspace-hint'], 'no');
+    expect(backend.properties['tone-mapping'], 'bt.2390');
+    expect(backend.calls.last, 'set:hwdec=no');
+    expect(backend.calls, isNot(contains('set:vo=mediacodec_embed')));
+
+    await controller.setHardwareDecoding(true);
+    await controller.setHdrMode(HdrMode.hdr);
+    await controller.setDolbyVisionReshaping(true);
+    expect(backend.properties['hwdec'], 'no');
+    expect(backend.properties['vf'], '');
+    expect(controller.hdrMode, HdrMode.sdr);
+
+    await controller.resetForNewMedia();
+    expect(backend.properties['hwdec'], 'no');
+    expect(backend.properties['vf'], '');
+    expect(controller.hardwareDecoding, isFalse);
+  });
+
+  test(
+    'uyumluluk modu kapanınca önceki HDR ve donanım geri yüklenir',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final backend = _FakeBackend()
+        ..readbackOverrides['video-params/primaries'] = 'bt.2020'
+        ..readbackOverrides['video-params/gamma'] = 'pq';
+      final controller = AdvancedPlaybackController(backend);
+      await controller.setHdrMode(HdrMode.hdr);
+
+      await controller.setAndroidCompatibilityMode(true);
+      await controller.setAndroidCompatibilityMode(false);
+
+      expect(controller.androidCompatibilityMode, isFalse);
+      expect(controller.hardwareDecoding, isTrue);
+      expect(controller.hdrMode, HdrMode.hdr);
+      expect(backend.properties['hwdec'], 'auto');
+      expect(backend.properties['target-colorspace-hint'], 'yes');
+    },
+  );
+
+  test('uyumluluk modu kapanınca önceki yazılım tercihi korunur', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(backend);
+    await controller.setHardwareDecoding(false);
+
+    await controller.setAndroidCompatibilityMode(true);
+    await controller.setAndroidCompatibilityMode(false);
+
+    expect(controller.hardwareDecoding, isFalse);
+    expect(backend.properties['hwdec'], 'no');
+  });
+
+  test('uyumluluk modu Android dışında özellik yazmaz', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(backend);
+
+    await controller.setAndroidCompatibilityMode(true);
+
+    expect(controller.androidCompatibilityMode, isFalse);
+    expect(backend.calls, isEmpty);
+  });
+
+  test(
+    'Android\'de HTTP profili çözücü seviyesinde kare düşürmeyi açar',
+    () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final backend = _FakeBackend();
@@ -692,7 +785,8 @@ void main() {
 
     expect(backend.calls, contains('set:framedrop=decoder+vo'));
     expect(backend.properties['framedrop'], 'decoder+vo');
-  });
+    },
+  );
 
   test('Android dışında HTTP profili kare düşürmeye dokunmaz', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -702,10 +796,7 @@ void main() {
 
     await controller.applyStreamingTransportProfile();
 
-    expect(
-      backend.calls.where((call) => call.contains('framedrop')),
-      isEmpty,
-    );
+    expect(backend.calls.where((call) => call.contains('framedrop')), isEmpty);
   });
 
   test('HDR içerik tespiti primaries ve gamma üzerinden yapılır', () async {
@@ -734,8 +825,10 @@ void main() {
     );
 
     // Başlık henüz açılmadıysa (boş parametreler) SDR kabul edilir.
-    expect(await AdvancedPlaybackController(_FakeBackend()).detectHdrContent(),
-        isFalse);
+    expect(
+      await AdvancedPlaybackController(_FakeBackend()).detectHdrContent(),
+      isFalse,
+    );
   });
 
   test('HDR yetenekleri HDR10 içerikte sdr/hdr/hdr10 sunar', () async {
@@ -747,8 +840,9 @@ void main() {
       ..readbackOverrides['track-list/0/type'] = 'video'
       ..readbackOverrides['track-list/1/type'] = 'audio';
 
-    final caps =
-        await AdvancedPlaybackController(backend).detectHdrCapabilities();
+    final caps = await AdvancedPlaybackController(
+      backend,
+    ).detectHdrCapabilities();
 
     expect(caps.hdrSignal, isTrue);
     expect(caps.hdr10StaticMetadata, isTrue);
@@ -761,7 +855,8 @@ void main() {
     expect(caps.supports(HdrMode.dolbyVision), isFalse);
   });
 
-  test('HDR yetenekleri Dolby Vision başlığını track üstverisinden bulur',
+  test(
+    'HDR yetenekleri Dolby Vision başlığını track üstverisinden bulur',
       () async {
     final backend = _FakeBackend()
       ..readbackOverrides['video-params/primaries'] = 'bt.2020'
@@ -771,14 +866,16 @@ void main() {
       ..readbackOverrides['track-list/0/type'] = 'video'
       ..readbackOverrides['track-list/0/dolby-vision-profile'] = '8';
 
-    final caps =
-        await AdvancedPlaybackController(backend).detectHdrCapabilities();
+      final caps = await AdvancedPlaybackController(
+        backend,
+      ).detectHdrCapabilities();
 
     expect(caps.dolbyVisionProfile, 8);
     expect(caps.supports(HdrMode.dolbyVision), isTrue);
     expect(caps.supports(HdrMode.hdr10), isTrue);
     expect(caps.supports(HdrMode.hdr10plus), isFalse);
-  });
+    },
+  );
 
   test('DV özelliği okuma hatası verirse içerik DV sayılmaz', () async {
     final backend = _ThrowingGetBackend(
@@ -792,8 +889,9 @@ void main() {
       throwingProperties: {'track-list/0/dolby-vision-profile'},
     );
 
-    final caps =
-        await AdvancedPlaybackController(backend).detectHdrCapabilities();
+    final caps = await AdvancedPlaybackController(
+      backend,
+    ).detectHdrCapabilities();
 
     expect(caps.dolbyVisionProfile, isNull);
     expect(caps.supports(HdrMode.dolbyVision), isFalse);
@@ -805,21 +903,24 @@ void main() {
       ..readbackOverrides['video-params/primaries'] = 'bt.709'
       ..readbackOverrides['video-params/gamma'] = 'bt.1886';
 
-    final caps =
-        await AdvancedPlaybackController(backend).detectHdrCapabilities();
+    final caps = await AdvancedPlaybackController(
+      backend,
+    ).detectHdrCapabilities();
 
     for (final mode in HdrMode.values) {
       expect(caps.supports(mode), mode == HdrMode.sdr, reason: mode.name);
     }
     // Okuma tamamen başarısız olursa da güvenli varsayılan SDR'dir.
-    final empty =
-        await AdvancedPlaybackController(_FakeBackend())
-            .detectHdrCapabilities();
+    final empty = await AdvancedPlaybackController(
+      _FakeBackend(),
+    ).detectHdrCapabilities();
     expect(empty.supports(HdrMode.sdr), isTrue);
     expect(empty.hdrSignal, isFalse);
   });
 
   test('HDR modu seçimi doğal yolu açıp SDR zorlamasını kaldırır', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final backend = _FakeBackend();
     final controller = AdvancedPlaybackController(backend);
 
@@ -840,7 +941,8 @@ void main() {
     expect(backend.calls, contains('set:target-colorspace-hint=no'));
   });
 
-  test('DV reshaping macOS\'ta libplacebo filtresini HDR moduna göre uygular',
+  test(
+    'DV reshaping macOS\'ta libplacebo filtresini HDR moduna göre uygular',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -877,7 +979,8 @@ void main() {
     await controller.setDolbyVisionReshaping(false);
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(backend.properties['vf'], '');
-  });
+    },
+  );
 
   test('DV reshaping Android\'de de libplacebo filtresini uygular', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -914,10 +1017,7 @@ void main() {
     await controller.resetForNewMedia();
 
     expect(controller.hardwareDecoding, isFalse);
-    expect(
-      backend.calls.where((call) => call == 'set:hwdec=no'),
-      hasLength(1),
-    );
+    expect(backend.calls.where((call) => call == 'set:hwdec=no'), hasLength(1));
     expect(
       backend.calls.where((call) => call == 'set:hwdec=mediacodec'),
       isEmpty,
@@ -938,6 +1038,8 @@ void main() {
     expect(controller.dolbyVisionReshaping, isTrue);
     expect(backend.properties['vf'], contains('libplacebo=colorspace=bt709'));
     expect(backend.properties['vf'], contains('format=yuv420p'));
+    expect(backend.properties['target-trc'], 'bt.1886');
+    expect(backend.properties['target-colorspace-hint'], 'no');
 
     // Başka kipe geçince filtre temizlenir.
     await controller.setHdrMode(HdrMode.sdr);
@@ -945,7 +1047,8 @@ void main() {
     expect(backend.properties['vf'], '');
   });
 
-  test('DV reshaping desteklenmeyen platformda vf özelliğine dokunmaz',
+  test(
+    'DV reshaping desteklenmeyen platformda vf özelliğine dokunmaz',
       () async {
     // iOS'ta libplacebo derlemesi yok; platform desteklenene dek kapalı.
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -957,7 +1060,8 @@ void main() {
 
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(backend.calls.where((call) => call.contains('vf')), isEmpty);
-  });
+    },
+  );
 
   test('DV reshaping Windows\'ta donanım önekli filtreyle başlar', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -1020,12 +1124,17 @@ void main() {
     expect(backend.properties['vf'], '');
   });
 
-  test('DV reshape izleme penceresi hatasız geçince durum active olur',
+  test(
+    'DV reshape izleme penceresi hatasız geçince durum active olur',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final backend = _FakeBackend()
-      ..readbackOverrides['video-params/pixelformat'] = 'p010';
+        ..readbackOverrides['video-params/pixelformat'] = 'p010'
+        ..readbackOverrides['video-out-params/pixelformat'] = 'yuv420p'
+        ..readbackOverrides['video-out-params/w'] = '3840'
+        ..readbackOverrides['video-out-params/h'] = '2160'
+        ..readbackOverrides['video-out-params/gamma'] = 'bt.1886';
     final controller = AdvancedPlaybackController(backend)
       ..dvWatchWindow = const Duration(milliseconds: 20);
 
@@ -1040,9 +1149,57 @@ void main() {
 
     await controller.setDolbyVisionReshaping(false);
     expect(controller.dvReshapeStatus, DvReshapeStatus.inactive);
+    },
+  );
+
+  test('DV çıkışı PQ veya HLG ise active sayılmaz ve filtre kapanır', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final backend = _FakeBackend()
+      ..readbackOverrides['video-params/pixelformat'] = 'p010'
+      ..readbackOverrides['video-out-params/pixelformat'] = 'yuv420p'
+      ..readbackOverrides['video-out-params/w'] = '3840'
+      ..readbackOverrides['video-out-params/h'] = '2160'
+      ..readbackOverrides['video-out-params/gamma'] = 'pq';
+    final controller = AdvancedPlaybackController(backend)
+      ..dvWatchWindow = const Duration(milliseconds: 20)
+      ..dvFailureSettleWindow = const Duration(milliseconds: 5);
+
+    await controller.setDolbyVisionReshaping(true);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
+    expect(controller.dolbyVisionReshaping, isFalse);
+    expect(backend.properties['vf'], '');
+    expect(backend.properties['hwdec'], 'auto');
   });
 
-  test('Android DV çalışma zamanı hatası tek denemede güvenli davranışa döner',
+  test('eski DV doğrulaması disable sonrasında active yazamaz', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final backend = _FakeBackend()
+      ..readbackOverrides['video-out-params/pixelformat'] = 'yuv420p'
+      ..readbackOverrides['video-out-params/w'] = '3840'
+      ..readbackOverrides['video-out-params/h'] = '2160'
+      ..readbackOverrides['video-out-params/gamma'] = 'bt.1886';
+    final response = Completer<String>();
+    backend.delayedProperties['video-params/pixelformat'] = response;
+    final controller = AdvancedPlaybackController(backend)
+      ..dvWatchWindow = const Duration(milliseconds: 20);
+
+    await controller.setDolbyVisionReshaping(true);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await controller.setDolbyVisionReshaping(false);
+    response.complete('p010');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(controller.dvReshapeStatus, DvReshapeStatus.inactive);
+    expect(controller.dolbyVisionReshaping, isFalse);
+    expect(backend.properties['vf'], '');
+  });
+
+  test(
+    'Android DV çalışma zamanı hatası tek denemede güvenli davranışa döner',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -1062,9 +1219,10 @@ void main() {
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
     expect(backend.properties['vf'], '');
-    expect(backend.properties['hwdec'], 'mediacodec');
+      expect(backend.properties['hwdec'], 'auto');
     expect(controller.dvDiagnostics, isNotEmpty);
-  });
+    },
+  );
 
   test('macOS DV çalışma zamanı hatasında yazılım denemesi yapılmaz', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -1102,10 +1260,11 @@ void main() {
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
     expect(backend.properties['vf'], '');
-    expect(backend.properties['hwdec'], 'mediacodec');
+    expect(backend.properties['hwdec'], 'auto');
   });
 
-  test('Android DV filtre çıkış üretmezse sessiz başarısızlık yakalanır',
+  test(
+    'Android DV filtre çıkış üretmezse sessiz başarısızlık yakalanır',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -1121,11 +1280,13 @@ void main() {
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
     expect(backend.properties['vf'], '');
-    expect(backend.properties['hwdec'], 'mediacodec');
+      expect(backend.properties['hwdec'], 'auto');
     expect(controller.dvSessionBlacklisted, isFalse);
-  });
+    },
+  );
 
-  test('Android DV kilitlenmesinde sorgu zaman aşımı kara listeye alır',
+  test(
+    'Android DV kilitlenmesinde sorgu zaman aşımı kara listeye alır',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -1150,7 +1311,8 @@ void main() {
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(backend.properties.containsKey('vf'), isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
-  });
+    },
+  );
 
   group('addExternalSubtitle (OpenSubtitles)', () {
     test('başlık ve dille mpv sub-add select komutu gönderir', () async {
@@ -1177,10 +1339,13 @@ void main() {
         title: 'English',
       );
 
-      expect(backend.calls, ['command:sub-add /cache/subtitles/x.srt select English']);
+      expect(backend.calls, [
+        'command:sub-add /cache/subtitles/x.srt select English',
+      ]);
     });
 
-    test('dil verildiğinde mpv konumsal sözleşmesi için boş başlık gönderir',
+    test(
+      'dil verildiğinde mpv konumsal sözleşmesi için boş başlık gönderir',
         () async {
       final backend = _FakeBackend();
       final controller = AdvancedPlaybackController(backend);
@@ -1191,8 +1356,11 @@ void main() {
       );
 
       // mpv: sub-add <url> <flags> [<title> [<lang>]] — title boş, dil dolu.
-      expect(backend.calls, ['command:sub-add /cache/subtitles/x.srt select  ar']);
-    });
+        expect(backend.calls, [
+          'command:sub-add /cache/subtitles/x.srt select  ar',
+        ]);
+      },
+    );
 
     test('ikisi de verilmezse yalın SELECT gönderilir', () async {
       final backend = _FakeBackend();
