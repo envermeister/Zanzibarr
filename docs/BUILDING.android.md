@@ -49,4 +49,4 @@ Uninstalling normally clears that app's local settings and history. The user mus
 
 Existing published v2.1/v2.2/v2.3 assets remain unchanged. The migration begins with the first CI/release package produced after the persistent-signing workflow was introduced.
 
-For users who cannot access the GitHub Artifacts UI, the independently verified CI APKs are also published in the separate **`ota-signing-test`** prerelease: <https://github.com/envermeister/Zanzibarr/releases/tag/ota-signing-test>. It provides direct arm64, v7a, x86_64 and universal APK downloads without changing latest stable v2.3 or its existing assets.
+For users who cannot access the GitHub Artifacts UI, the independently verified CI APKs are also published in the separate **`ota-signing-test`** prerelease: <https://github.com/envermeister/Zanzibarr/releases/tag/ota-signing-test>. It provides direct arm64, v7a, x86_64 and universal APK downloads without changing latest stable v2.3 or its existing assets. The prerelease was subsequently updated with the Shield DV single-flight/output-verification and opt-in **Compatibility playback** recovery work; its direct links now serve those newer artifacts.
