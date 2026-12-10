@@ -19,6 +19,14 @@ import 'engine/native_engine_loader.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
 
+/// Gives the startup view one frame to paint, but never lets a missing native
+/// frame prevent engine initialization and the error surface from running.
+Future<void> waitForStartupFrame({Future<void>? frame}) =>
+    (frame ?? WidgetsBinding.instance.endOfFrame).timeout(
+      const Duration(milliseconds: 750),
+      onTimeout: () {},
+    );
+
 Future<void> initializeNativeEngine(
   UiPreferencesController uiPreferences, {
   Future<void> Function()? engineInitializer,
@@ -84,7 +92,7 @@ class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
     // Paint the startup/error surface before any synchronous dlopen/FRB work.
     // A timeout cannot interrupt a blocked native call, so the first frame and
     // Tizen's separate UI thread policy are deliberate parts of launch safety.
-    await WidgetsBinding.instance.endOfFrame;
+    await waitForStartupFrame();
     await _startInitialization();
   }
 
