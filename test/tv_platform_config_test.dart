@@ -20,6 +20,20 @@ void main() {
         expect(configured, isNot(contains('media_kit_video:')));
         expect(configured, isNot(contains('vendor/media_kit_video')));
         expect(configured, contains('video_player_$platform'));
+        if (platform == 'tizen') {
+          expect(
+            configured,
+            contains(
+              'flutter_secure_storage_tizen:\n    path: vendor/flutter_secure_storage_tizen',
+            ),
+          );
+          expect(
+            File(
+              'vendor/flutter_secure_storage_tizen/pubspec.yaml',
+            ).existsSync(),
+            isTrue,
+          );
+        }
         for (final native in [
           'lib/main.dart',
           'lib/player/player_screen.dart',
@@ -37,11 +51,17 @@ void main() {
   });
 
   test('Tizen manifests request required privileges for both API lines', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final appVersion = RegExp(
+      r'^version: ([0-9.]+)\+',
+      multiLine: true,
+    ).firstMatch(pubspec)!.group(1)!;
     for (final path in [
       'tizen/tizen-manifest.xml',
       'tizen/tizen-manifest-10.0.xml',
     ]) {
       final manifest = File(path).readAsStringSync();
+      expect(manifest, contains('version="$appVersion"'));
       expect(manifest, contains('com.zanzibarr.zanzibarr'));
       expect(manifest, contains('http://tizen.org/privilege/internet'));
       expect(manifest, contains('http://tizen.org/privilege/mediastorage'));
@@ -56,6 +76,29 @@ void main() {
       File('tizen/tizen-manifest-10.0.xml').readAsStringSync(),
       contains('api-version="10.0"'),
     );
+  });
+
+  test('Tizen launch keeps synchronous FFI off the app-framework thread', () {
+    final source = File('tizen/App.cs').readAsStringSync();
+    final policy = source.indexOf(
+      'UIThreadPolicy = FlutterUIThreadPolicy.RunOnSeparateThread;',
+    );
+    final baseCreate = source.indexOf('base.OnCreate();');
+    expect(policy, greaterThanOrEqualTo(0));
+    expect(baseCreate, greaterThan(policy));
+  });
+
+  test('Tizen secure storage creates its CKMC key lazily on first write', () {
+    final source = File(
+      'vendor/flutter_secure_storage_tizen/tizen/src/secure_storage.cc',
+    ).readAsStringSync();
+    expect(source, contains('SecureStorage::SecureStorage() {}'));
+    final write = source.indexOf('void SecureStorage::Write(');
+    final create = source.indexOf('CreateAesKeyOnce();', write);
+    final encrypt = source.indexOf('Encrypt(value);', write);
+    expect(write, greaterThanOrEqualTo(0));
+    expect(create, greaterThan(write));
+    expect(encrypt, greaterThan(create));
   });
 
   test('webOS native player configuration enables the video plane', () {

@@ -61,7 +61,8 @@ def main() -> None:
         text = replace_once(text, "  package_info_plus: ^9.0.0\n", "  package_info_plus: ^10.2.2\n")
         additions = (
             "  video_player_tizen: ^2.6.0\n"
-            "  flutter_secure_storage_tizen: ^0.1.6\n"
+            "  flutter_secure_storage_tizen:\n"
+            "    path: vendor/flutter_secure_storage_tizen\n"
             "  path_provider_tizen: ^2.3.3\n"
             "  package_info_plus_tizen: ^1.2.0\n"
             "  url_launcher_tizen: ^2.1.9\n"

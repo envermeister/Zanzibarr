@@ -17,9 +17,12 @@ import 'settings/settings_screen.dart';
 import 'settings/ui_preferences.dart';
 import 'engine/native_engine_loader.dart';
 
-Future<void> _initializeNativeEngine(
-  UiPreferencesController uiPreferences,
-) async {
+const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
+
+Future<void> initializeNativeEngine(
+  UiPreferencesController uiPreferences, {
+  Future<void> Function()? engineInitializer,
+}) async {
   // Tercih deposu hatası (ör. Android Keystore anahtarı yeniden kurulumda
   // geçersizleşti) motorun açılmasını engellemez; varsayılanlarla devam edilir.
   final watch = Stopwatch()..start();
@@ -28,7 +31,7 @@ Future<void> _initializeNativeEngine(
   });
   // Motor yüklemesi sessizce hata verirse kullanıcı yalnızca "başlatılamadı"
   // ekranını görür; tanı için süre ve hata ayrıntısı günlüğe yazılır.
-  final engine = initializeNativeRustEngine();
+  final engine = (engineInitializer ?? initializeNativeRustEngine)();
   unawaited(
     engine.then(
       (_) {
@@ -48,7 +51,10 @@ Future<void> _initializeNativeEngine(
       debugPrint('tercihler hazır: $ms ms');
     }),
   );
-  await Future.wait([engine, preferencesLoaded]);
+  // Theme/locale are non-critical and may be backed by a slow or unavailable
+  // platform key manager. They update the home screen when ready, but must not
+  // hold the entire application behind the native engine startup gate.
+  await engine;
 }
 
 /// İlk native çağrı hata verse veya takılsa bile boş pencere yerine anlaşılır
@@ -72,17 +78,36 @@ class ZanzibarrBootstrap extends StatefulWidget {
 }
 
 class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
-  late Future<void> _initialization = _startInitialization();
+  late Future<void> _initialization = _initializeAfterFirstFrame();
 
-  Future<void> _startInitialization() => Future<void>.sync(
-    widget.initialize ??
-        () => _initializeNativeEngine(
-          widget.uiPreferences ?? UiPreferencesController(UiPreferencesStore()),
-        ),
-  ).timeout(const Duration(seconds: 25));
+  Future<void> _initializeAfterFirstFrame() async {
+    // Paint the startup/error surface before any synchronous dlopen/FRB work.
+    // A timeout cannot interrupt a blocked native call, so the first frame and
+    // Tizen's separate UI thread policy are deliberate parts of launch safety.
+    await WidgetsBinding.instance.endOfFrame;
+    await _startInitialization();
+  }
+
+  Future<void>? _operation;
+
+  Future<void> _startInitialization() {
+    // A timeout only stops the UI from waiting; it cannot cancel native FRB
+    // initialization. Retry attaches to that same operation rather than
+    // invoking RustLib.init twice while the first reply is still pending.
+    final operation = _operation ??= Future<void>.sync(
+      widget.initialize ??
+          () => initializeNativeEngine(
+            widget.uiPreferences ??
+                UiPreferencesController(UiPreferencesStore()),
+          ),
+    );
+    return operation.timeout(const Duration(seconds: 25));
+  }
 
   void _retry() {
-    setState(() => _initialization = _startInitialization());
+    setState(() {
+      _initialization = _startInitialization();
+    });
   }
 
   @override
@@ -98,12 +123,14 @@ class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
               : null,
         );
       }
+      final failed =
+          snapshot.connectionState == ConnectionState.done && snapshot.hasError;
       return ZanzibarrApp(
         uiPreferences: widget.uiPreferences,
         home: _EngineStartupView(
-          failed: snapshot.hasError,
-          error: snapshot.hasError ? snapshot.error : null,
-          onRetry: snapshot.hasError ? _retry : null,
+          failed: failed,
+          error: failed ? snapshot.error : null,
+          onRetry: failed ? _retry : null,
         ),
       );
     },
@@ -429,8 +456,10 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadHistory();
-    // Açılışta yeni sürüm kontrolü; bulunursa diyalog gösterilir.
-    unawaited(_checkForUpdate());
+    // Native TV packages are installed through their platform-specific test /
+    // store flow. Avoid a startup PackageInfo + HTTP + secure-storage chain for
+    // desktop/mobile update assets that these TV builds cannot install.
+    if (_nativeTvOs.isEmpty) unawaited(_checkForUpdate());
   }
 
   Future<void> _checkForUpdate() async {
