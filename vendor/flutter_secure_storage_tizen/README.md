@@ -8,6 +8,9 @@ Zanzibarr carries one minimal cold-start patch in `tizen/src/secure_storage.cc`:
 - the `SecureStorage` constructor no longer calls `CreateAesKeyOnce()` during
   native plugin registration;
 - `Write()` creates/checks the CKMC AES key immediately before encryption.
+- CKMC parameter/encryption/decryption return values and pointers are checked;
+  failed reads return no value instead of dereferencing null, `ReadAll()` skips
+  failed values, and application-ID lookup failures return an empty alias list.
 
 This keeps secure Tizen Key Manager storage while avoiding synchronous key
 creation before Dart `main()` on a cold launch. Drop this path override only
