@@ -72,6 +72,38 @@ fn map_http_error(error: HttpError) -> String {
     error.to_string()
 }
 
+fn safe_http_status_error(status: u16, body: &[u8]) -> String {
+    let detail = std::str::from_utf8(body)
+        .ok()
+        .and_then(|text| newznab::parse_error_xml(text).ok().flatten())
+        .map(|(code, description)| {
+            // Never relay arbitrary response text: a broken/malicious endpoint
+            // could echo the API key or download URL. Only protocol codes and
+            // these fixed StreamNZB/Newznab diagnostics cross the UI boundary.
+            let reason = match (code, description.trim()) {
+                (200, "Missing parameter (t)") => "missing parameter: t",
+                (200, "Missing parameter (id)") => "missing parameter: id",
+                (100, _) => "incorrect credentials",
+                (200, _) => "missing parameter",
+                (201, _) => "incorrect parameter",
+                (202, _) => "unsupported function",
+                (300, _) => "item not found",
+                (900, _) => "internal indexer error",
+                _ => "protocol error",
+            };
+            format!(" (Newznab {code}: {reason})")
+        })
+        .unwrap_or_default();
+    format!("indexer returned HTTP {status}{detail}")
+}
+
+fn checked_response_body(response: http::HttpResponse) -> Result<String, String> {
+    if !(200..300).contains(&response.status) {
+        return Err(safe_http_status_error(response.status, &response.body));
+    }
+    String::from_utf8(response.body).map_err(|_| "indexer response is not UTF-8".to_string())
+}
+
 async fn fetch_checked_async(
     url: &str,
     max_bytes: usize,
@@ -80,10 +112,7 @@ async fn fetch_checked_async(
     let response = http::http_get(url, max_bytes, timeout)
         .await
         .map_err(map_http_error)?;
-    if !(200..300).contains(&response.status) {
-        return Err(format!("indexer returned HTTP {}", response.status));
-    }
-    String::from_utf8(response.body).map_err(|_| "indexer response is not UTF-8".to_string())
+    checked_response_body(response)
 }
 
 fn fetch_checked(url: &str, max_bytes: usize, timeout: Duration) -> Result<String, String> {
@@ -326,11 +355,34 @@ pub fn search_sources(
     })
 }
 
-/// NZB bağlantısındaki kimlik parametresini profildeki anahtarla kurar.
-/// StreamNZB gibi proxy'ler anahtarı genelde feed'e gömer; boş, bayat veya
-/// farklı yazılmış (`apiKey`/`api_key`) değerler de arama yapan aynı hesapla
-/// düzeltilir. Anahtar yalnızca indexer ile aynı origin'e gönderilir.
+/// Completes a missing/empty NZB credential without rewriting a usable feed
+/// URL. Existing non-empty keys, aliases, duplicates, signatures and sealed
+/// ids remain byte-for-byte intact. This is important for indexers whose
+/// download signature covers the complete query string.
 fn with_indexer_api_key(config: &IndexerConfigDto, nzb_url: &str) -> String {
+    if config.api_key.is_empty() || !http::same_origin(&config.base_url, nzb_url) {
+        return nzb_url.to_string();
+    }
+    let query = nzb_url
+        .split_once('#')
+        .map_or(nzb_url, |(head, _)| head)
+        .split_once('?')
+        .map_or("", |(_, query)| query);
+    let has_nonempty_credential = query.split('&').any(|parameter| {
+        let (name, value) = parameter.split_once('=').unwrap_or((parameter, ""));
+        (name.eq_ignore_ascii_case("apikey") || name.eq_ignore_ascii_case("api_key"))
+            && !value.trim().is_empty()
+    });
+    if has_nonempty_credential {
+        nzb_url.to_string()
+    } else {
+        renew_indexer_api_key(config, nzb_url)
+    }
+}
+
+/// Replaces credentials only as a same-origin recovery attempt after HTTP 401.
+/// It is never the first choice for a feed URL that already carries a key.
+fn renew_indexer_api_key(config: &IndexerConfigDto, nzb_url: &str) -> String {
     if config.api_key.is_empty() || !http::same_origin(&config.base_url, nzb_url) {
         return nzb_url.to_string();
     }
@@ -381,8 +433,31 @@ pub fn newznab_download_nzb(
     suggested_name: String,
     download_dir: Option<String>,
 ) -> Result<String, String> {
-    let url = with_indexer_api_key(&config, &nzb_url);
-    let body = fetch_checked(&url, MAX_NZB_BYTES, DOWNLOAD_TIMEOUT)?;
+    let primary_url = with_indexer_api_key(&config, &nzb_url);
+    let mut response = RUNTIME
+        .block_on(http::http_get(
+            &primary_url,
+            MAX_NZB_BYTES,
+            DOWNLOAD_TIMEOUT,
+        ))
+        .map_err(map_http_error)?;
+
+    // A stale embedded credential gets one chance to recover. A 400 is a
+    // request/parameter problem, not evidence that rewriting a signed URL is
+    // safe, so it is deliberately not a retry signal.
+    if response.status == 401 {
+        let renewed_url = renew_indexer_api_key(&config, &primary_url);
+        if renewed_url != primary_url {
+            response = RUNTIME
+                .block_on(http::http_get(
+                    &renewed_url,
+                    MAX_NZB_BYTES,
+                    DOWNLOAD_TIMEOUT,
+                ))
+                .map_err(map_http_error)?;
+        }
+    }
+    let body = checked_response_body(response)?;
     let looks_nzb = body
         .get(..4096)
         .is_some_and(|head| head.contains("<nzb") || head.contains("<!DOCTYPE nzb"));
@@ -469,34 +544,59 @@ mod tests {
     }
 
     #[test]
-    fn indirme_anahtari_parametre_bazinda_yenilenir() {
+    fn dolu_indirme_kimlikleri_ve_imzali_url_degistirilmez() {
         let config = IndexerConfigDto {
             id: "streamnzb".to_string(),
             base_url: "http://localhost:6767/newznab".to_string(),
             api_key: "current key+&".to_string(),
         };
-        assert_eq!(
-            with_indexer_api_key(
-                &config,
-                "http://LOCALHOST:6767/newznab/api?apikey=stale&id=sealed&t=get"
-            ),
-            "http://LOCALHOST:6767/newznab/api?apikey=current%20key%2B%26&id=sealed&t=get"
-        );
-        // Diğer yazımlar ve yinelenen kimlikler tek geçerli anahtara indirgenir.
-        assert_eq!(
-            with_indexer_api_key(
-                &config,
-                "http://localhost:6767/newznab/api?apiKey=old&t=get&api_key=older&id=x"
-            ),
-            "http://localhost:6767/newznab/api?apikey=current%20key%2B%26&t=get&id=x"
-        );
+        for url in [
+            "http://LOCALHOST:6767/newznab/api?apikey=stale&id=sealed&t=get",
+            "http://localhost:6767/newznab/api?apiKey=old&t=get&api_key=older&id=x",
+            "http://localhost:6767/newznab/api?apikey=&apiKey=valid&t=get&id=x",
+            "http://localhost:6767/newznab/api?apikey=valid&id=a%2Bb%2Fc&t=get&sig=x%2By%3D&part=1&part=2#keep",
+        ] {
+            assert_eq!(with_indexer_api_key(&config, url), url);
+        }
+    }
+
+    #[test]
+    fn yalniz_eksik_veya_bos_indirme_kimligi_tamamlanir() {
+        let config = IndexerConfigDto {
+            id: "streamnzb".to_string(),
+            base_url: "http://localhost:6767/newznab".to_string(),
+            api_key: "current key+&%".to_string(),
+        };
         // Başka parametrenin değerindeki "apikey=" anahtar varmış gibi sayılmaz.
         assert_eq!(
             with_indexer_api_key(
                 &config,
                 "http://localhost:6767/newznab/api?t=get&id=apikey=not-a-key"
             ),
-            "http://localhost:6767/newznab/api?t=get&id=apikey=not-a-key&apikey=current%20key%2B%26"
+            "http://localhost:6767/newznab/api?t=get&id=apikey=not-a-key&apikey=current%20key%2B%26%25"
+        );
+        assert_eq!(
+            with_indexer_api_key(
+                &config,
+                "http://localhost:6767/newznab/api?apiKey=&t=get&id=a%2Bb&api_key=#keep"
+            ),
+            "http://localhost:6767/newznab/api?apikey=current%20key%2B%26%25&t=get&id=a%2Bb#keep"
+        );
+    }
+
+    #[test]
+    fn bayat_kimlik_yenileme_yalniz_401_yardimcisinda_yapilir() {
+        let config = IndexerConfigDto {
+            id: "streamnzb".to_string(),
+            base_url: "http://localhost:6767/newznab".to_string(),
+            api_key: "current key+&".to_string(),
+        };
+        assert_eq!(
+            renew_indexer_api_key(
+                &config,
+                "http://LOCALHOST:6767/newznab/api?apikey=stale&id=sealed&t=get"
+            ),
+            "http://LOCALHOST:6767/newznab/api?apikey=current%20key%2B%26&id=sealed&t=get"
         );
     }
 
@@ -526,15 +626,53 @@ mod tests {
 
     use crate::api::easynews::test_utils::spawn_responder;
 
-    fn http_wrap(body: &'static str) -> &'static str {
+    fn http_status_wrap(status: u16, reason: &str, body: &str) -> &'static str {
         Box::leak(
             format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\n\r\n{}",
                 body.len(),
                 body
             )
             .into_boxed_str(),
         )
+    }
+
+    fn http_wrap(body: &'static str) -> &'static str {
+        http_status_wrap(200, "OK", body)
+    }
+
+    fn spawn_sequence_responder(
+        responses: Vec<&'static str>,
+    ) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let task_captured = captured.clone();
+        std::thread::spawn(move || {
+            for response in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let read = stream.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                task_captured
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request).into_owned());
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        (port, captured)
     }
 
     fn local_indexer_config(port: u16) -> IndexerConfigDto {
@@ -546,7 +684,7 @@ mod tests {
     }
 
     #[test]
-    fn streamnzb_indirmesinde_bayet_anahtar_yerine_profil_anahtari_kullanilir() {
+    fn streamnzb_gecerli_indirme_urlsi_byte_byte_korunur() {
         let nzb: &'static str = Box::leak(
             format!(
                 "<?xml version=\"1.0\"?><nzb><!--{}--></nzb>",
@@ -557,12 +695,57 @@ mod tests {
         let response = http_wrap(nzb);
         let (port, captured) = spawn_responder(response);
         let mut config = local_indexer_config(port);
-        config.api_key = "current key".to_string();
+        config.api_key = "a".repeat(64);
         let dir = std::env::temp_dir().join(format!(
             "zanzibarr-newznab-download-test-{}-{port}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
+        let path = newznab_download_nzb(
+            config,
+            format!(
+                "http://127.0.0.1:{port}/newznab/api?apikey={}&id=A-b_c123&t=get",
+                "a".repeat(64)
+            ),
+            "Movie.2024".to_string(),
+            Some(dir.to_string_lossy().into_owned()),
+        )
+        .unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains("<nzb"));
+        let request = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
+        assert!(
+            request.starts_with(&format!(
+                "GET /newznab/api?apikey={}&id=A-b_c123&t=get HTTP/1.1\r\n",
+                "a".repeat(64)
+            )),
+            "unexpected request target"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bayat_anahtar_yalniz_401_sonrasinda_bir_kez_yenilenir() {
+        let nzb: &'static str = Box::leak(
+            format!(
+                "<?xml version=\"1.0\"?><nzb><!--{}--></nzb>",
+                "x".repeat(4096)
+            )
+            .into_boxed_str(),
+        );
+        let (port, captured) = spawn_sequence_responder(vec![
+            http_status_wrap(
+                401,
+                "Unauthorized",
+                "<error code=\"100\" description=\"Incorrect user credentials\"/>",
+            ),
+            http_wrap(nzb),
+        ]);
+        let mut config = local_indexer_config(port);
+        config.api_key = "current key".to_string();
+        let dir = std::env::temp_dir().join(format!(
+            "zanzibarr-newznab-auth-retry-test-{}-{port}",
+            std::process::id()
+        ));
         let path = newznab_download_nzb(
             config,
             format!("http://127.0.0.1:{port}/newznab/api?apikey=stale&id=sealed&t=get"),
@@ -571,14 +754,57 @@ mod tests {
         )
         .unwrap();
         assert!(std::fs::read_to_string(path).unwrap().contains("<nzb"));
-        let request = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
+        let requests = captured.lock().unwrap();
+        assert_eq!(requests.len(), 2);
         assert!(
-            request
-                .starts_with("GET /newznab/api?apikey=current%20key&id=sealed&t=get HTTP/1.1\r\n"),
-            "unexpected request target"
+            requests[0].starts_with("GET /newznab/api?apikey=stale&id=sealed&t=get HTTP/1.1\r\n")
         );
-        assert!(!request.contains("apikey=stale"));
+        assert!(requests[1]
+            .starts_with("GET /newznab/api?apikey=current%20key&id=sealed&t=get HTTP/1.1\r\n"));
+        drop(requests);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_400_yeniden_yazma_tetiklemez_ve_guvenli_neden_gosterir() {
+        let (port, captured) = spawn_sequence_responder(vec![http_status_wrap(
+            400,
+            "Bad Request",
+            "<error code=\"200\" description=\"Missing parameter (id)\"/>",
+        )]);
+        let mut config = local_indexer_config(port);
+        config.api_key = "current key".to_string();
+        let error = newznab_download_nzb(
+            config,
+            format!("http://127.0.0.1:{port}/newznab/api?apikey=stale&t=get"),
+            "Movie.2024".to_string(),
+            Some(std::env::temp_dir().to_string_lossy().into_owned()),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "indexer returned HTTP 400 (Newznab 200: missing parameter: id)"
+        );
+        assert!(!error.contains("stale"));
+        assert!(!error.contains("current key"));
+        assert_eq!(captured.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn indexer_hata_metnindeki_gizli_veri_arayuze_tasinmaz() {
+        let response = http::HttpResponse {
+            status: 400,
+            headers: Vec::new(),
+            body: b"<error code=\"200\" description=\"apikey=current key at http://secret/\"/>"
+                .to_vec(),
+        };
+        let error = checked_response_body(response).unwrap_err();
+        assert_eq!(
+            error,
+            "indexer returned HTTP 400 (Newznab 200: missing parameter)"
+        );
+        assert!(!error.contains("current key"));
+        assert!(!error.contains("secret"));
     }
 
     fn local_easynews_config(port: u16) -> crate::api::easynews::EasynewsConfigDto {
