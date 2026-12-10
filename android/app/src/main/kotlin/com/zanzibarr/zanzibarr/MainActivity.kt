@@ -1,6 +1,7 @@
 package com.zanzibarr.zanzibarr
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -55,6 +56,29 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zanzibarr/external_player")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openExternalPlayer") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val rawUrl = call.argument<String>("url")
+                val uri = rawUrl?.let { Uri.parse(it) }
+                if (uri == null || uri.scheme != "http" || uri.host != "127.0.0.1") {
+                    result.error("bad_args", "Only loopback video streams are allowed", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "video/*")
+                    }
+                    startActivity(Intent.createChooser(intent, "Open video with"))
+                    result.success(true)
+                } catch (_: Exception) {
+                    result.error("open_failed", "No external video player is available", null)
                 }
             }
     }

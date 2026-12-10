@@ -69,6 +69,18 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
+  String get openExternalPlayer => 'Harici oynatıcıda aç';
+
+  @override
+  String get externalPlayerOpened =>
+      'Harici oynatıcıda açıldı. Yerel oynatma duraklatıldı.';
+
+  @override
+  String externalPlayerOpenFailed(String error) {
+    return 'Harici oynatıcı açılamadı: $error';
+  }
+
+  @override
   String get sharpeningLabel => 'Keskinleştirme';
 
   @override

@@ -230,6 +230,24 @@ abstract class AppLocalizations {
   /// **'Could not open the browser: {error}'**
   String browserOpenFailed(String error);
 
+  /// No description provided for @openExternalPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in external player'**
+  String get openExternalPlayer;
+
+  /// No description provided for @externalPlayerOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'Opened in external player. Local playback is paused.'**
+  String get externalPlayerOpened;
+
+  /// No description provided for @externalPlayerOpenFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open external player: {error}'**
+  String externalPlayerOpenFailed(String error);
+
   /// No description provided for @sharpeningLabel.
   ///
   /// In en, this message translates to:

@@ -18,9 +18,17 @@
   "openInBrowser": "Open in browser",
   "browserOpened": "Opened in browser. Local playback is paused; codec support depends on the browser.",
   "browserOpenFailed": "Could not open the browser: {error}",
+  "openExternalPlayer": "Open in external player",
+  "externalPlayerOpened": "Opened in external player. Local playback is paused.",
+  "externalPlayerOpenFailed": "Could not open external player: {error}",
   "sharpeningLabel": "Sharpening",
   "frameInterpolationLabel": "Frame interpolation",
   "@browserOpenFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "@externalPlayerOpenFailed": {
     "placeholders": {
       "error": { "type": "String" }
     }

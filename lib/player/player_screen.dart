@@ -29,8 +29,9 @@ import '../src/rust/api/subtitles.dart'
 import '../tv_focus.dart';
 import 'advanced_playback_controller.dart';
 import 'browser_stream.dart';
-import 'entry_picker.dart';
 import 'dv_setup_coordinator.dart';
+import 'entry_picker.dart';
+import 'external_player.dart';
 import 'gyuni_player_controls.dart';
 import 'media_preferences.dart';
 import 'picture_in_picture_window.dart';
@@ -398,6 +399,34 @@ class PlayerScreenState extends State<PlayerScreen>
         SnackBar(
           content: Text(
             AppLocalizations.of(context).browserOpenFailed(error.toString()),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> openInExternalPlayer() async {
+    final stream = _nativeStream;
+    if (stream == null) return;
+    try {
+      final opened = await openStreamInExternalPlayer(streamUrl: stream.url);
+      if (!opened) return;
+      await _saveHistoryPosition();
+      await _player.pause();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).externalPlayerOpened),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(
+              context,
+            ).externalPlayerOpenFailed(error.toString()),
           ),
         ),
       );
@@ -3953,7 +3982,14 @@ class PlayerScreenState extends State<PlayerScreen>
                     castAvailable: _castAvailable,
                     casting: _casting,
                     onCast: _onCastButton,
-                    onOpenBrowser: openInBrowser,
+                    onOpenBrowser:
+                        defaultTargetPlatform == TargetPlatform.android
+                        ? null
+                        : openInBrowser,
+                    onOpenExternalPlayer:
+                        defaultTargetPlatform == TargetPlatform.android
+                        ? openInExternalPlayer
+                        : null,
                     playButtonFocusNode: _playButtonFocusNode,
                     onActivity: _revealControls,
                     onVideoTap: _touchPrimary

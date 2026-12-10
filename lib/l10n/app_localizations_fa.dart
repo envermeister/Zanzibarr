@@ -69,6 +69,18 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
+  String get openExternalPlayer => 'Open in external player';
+
+  @override
+  String get externalPlayerOpened =>
+      'Opened in external player. Local playback is paused.';
+
+  @override
+  String externalPlayerOpenFailed(String error) {
+    return 'Could not open external player: $error';
+  }
+
+  @override
   String get sharpeningLabel => 'Sharpening';
 
   @override

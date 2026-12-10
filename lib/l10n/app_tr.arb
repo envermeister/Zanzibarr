@@ -18,9 +18,17 @@
   "openInBrowser": "Tarayıcıda aç",
   "browserOpened": "Tarayıcıda açıldı. Yerel oynatma duraklatıldı; codec desteği tarayıcıya bağlıdır.",
   "browserOpenFailed": "Tarayıcı açılamadı: {error}",
+  "openExternalPlayer": "Harici oynatıcıda aç",
+  "externalPlayerOpened": "Harici oynatıcıda açıldı. Yerel oynatma duraklatıldı.",
+  "externalPlayerOpenFailed": "Harici oynatıcı açılamadı: {error}",
   "sharpeningLabel": "Keskinleştirme",
   "frameInterpolationLabel": "Kare aradeğerleme",
   "@browserOpenFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "@externalPlayerOpenFailed": {
     "placeholders": {
       "error": { "type": "String" }
     }
