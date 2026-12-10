@@ -165,7 +165,7 @@ The verifier extracts the engine from each TPK/IPK and checks ARM ELF, SONAME an
 
 ## Verification status
 
-- Rust: 347 tests plus clippy.
+- Rust: 350 tests plus clippy.
 - Flutter: 374 tests plus 9 skips and analysis, including startup timeout/single-flight retry, non-blocking preferences, Tizen UI-thread/lazy-CKMC configuration, TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
 - Both isolated TV dependency profiles and both SDK analyzers pass.
 - The Tizen 6.0/GCC 9.2 and Tizen 10.0/GCC 14.2 engines were also built independently from CI. `readelf` confirmed ELF32/ARM, soft-float ABI and the expected SONAME, with no dynamic `libstdc++` dependency in either engine.
