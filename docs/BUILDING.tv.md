@@ -21,6 +21,9 @@ Zanzibarr's mapping:
 - `tizen/tizen-manifest.xml` targets the Tizen 6.0 API line; `tizen/tizen-manifest-10.0.xml` targets the 2026 line. `tools/build_tizen.sh` selects the manifest, GCC version and sysroot together. For 2026, the public `tizen` rootstrap (`tizen-10.0-device.core`) is used because `tv-samsung` is not publicly available; this matches flutter-tizen's own fallback logic.
 - The existing visible D-pad focus style and `PlayerKeyboardControls` are reused. No touchscreen-only interaction is required for search, settings or playback.
 - The Tizen build uses `video_player_tizen` and its Tizen Media Player implementation. It supports seek, speed, volume and audio-track enumeration/selection. Seeking is nearest-keyframe and works at 1× speed, matching the plugin's documented limitation.
+- `tizen/App.cs` selects `FlutterUIThreadPolicy.RunOnSeparateThread` before engine creation. Rust `dlopen`/FRB setup contains synchronous FFI; keeping that work off Tizen's app-framework thread prevents a slow native call from blocking app-control handling and tripping the launch watchdog. The shared bootstrap also paints its first startup frame before engine initialization, does not gate the home screen on non-critical UI-preference reads, and shares the same in-flight initialization across timeout retries.
+- The Tizen profile consumes the vendored `flutter_secure_storage_tizen` 0.1.6 with a minimal lazy-CKMC patch: native plugin registration no longer creates an AES key; the key is created/checked immediately before the first secure write. Credentials remain in Tizen Key Manager. Native TV startup update checks are disabled because these packages cannot install the desktop/mobile OTA assets.
+- Both Tizen manifests carry the `pubspec.yaml` package version (currently 2.3.0), preventing an installed TV package from identifying itself as an older release.
 - The Tizen plugin **does not support TV emulators**, so successful packaging is not a substitute for a real Samsung TV test.
 
 ## 2. Samsung Research: flutter-tizen repository
@@ -162,9 +165,10 @@ The verifier extracts the engine from each TPK/IPK and checks ARM ELF, SONAME an
 
 ## Verification status
 
-- Rust: 342 tests plus clippy.
-- Flutter: 354 tests plus 9 skips and analysis, including TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
+- Rust: 347 tests plus clippy.
+- Flutter: 374 tests plus 9 skips and analysis, including startup timeout/single-flight retry, non-blocking preferences, Tizen UI-thread/lazy-CKMC configuration, TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
 - Both isolated TV dependency profiles and both SDK analyzers pass.
 - The Tizen 6.0/GCC 9.2 and Tizen 10.0/GCC 14.2 engines were also built independently from CI. `readelf` confirmed ELF32/ARM, soft-float ABI and the expected SONAME, with no dynamic `libstdc++` dependency in either engine.
 - For v2.3, the TV workflow builds the release application sources with the current package verifier. All three downloaded Tizen 6.0 TPK, Tizen 10.0 TPK and webOS IPK artifacts must pass `tools/verify_tv_package.sh` again before they are uploaded to the release.
-- Real Samsung/LG TV installation, codec behavior, NNTP credentials, playback and remote behavior still require physical-device verification. Package/ABI verification does not establish on-device playback or hardware codec support.
+- For the unreleased 2026-12-10 cold-start candidate, TV CI `48529491890` passed Tizen 6, Tizen 10 and webOS 26. All downloaded artifacts passed the independent GNU/Linux verifier again; every Tizen packaged native library also passed ARM/softfp checks, with runner UI-thread policy, `tv_main.dart` and manifest `2.3.0` confirmed. Verified Tizen test packages are published separately as `tizen-startup-test`: Tizen 6 SHA-256 `26c3bc3297abdb55a3a79acc92cde8f576154ea626955df8bd4912d00fb8365b`, Tizen 10 `bf775cc01b6d2eebde9d3b4c5f25f85d608984092198f6723ffe3cc5a0e0aa8e`. Stable v2.3 remains unchanged.
+- Real Samsung/LG TV installation, cold launch, codec behavior, NNTP credentials, playback and remote behavior still require physical-device verification. Package/ABI verification does not establish on-device startup, playback or hardware codec support.
