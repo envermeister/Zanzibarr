@@ -166,6 +166,51 @@ pub struct SearchPage {
     pub items: Vec<SearchItem>,
 }
 
+fn has_newznab_download_function(url: &str) -> bool {
+    let query = url
+        .split_once('#')
+        .map_or(url, |(head, _)| head)
+        .split_once('?')
+        .map_or("", |(_, query)| query);
+    query.split('&').any(|parameter| {
+        let (name, value) = parameter.split_once('=').unwrap_or((parameter, ""));
+        name.eq_ignore_ascii_case("t")
+            && ["get", "getnzb", "nzb"]
+                .iter()
+                .any(|function| value.eq_ignore_ascii_case(function))
+    })
+}
+
+/// Prefer an explicit Newznab download function over a merely present
+/// enclosure. Some feeds put a bare API endpoint in `enclosure` while `link`
+/// or `guid` carries the actual sealed `t=get` URL.
+fn select_nzb_url(
+    enclosure: Option<String>,
+    link: Option<String>,
+    guid: Option<String>,
+) -> Option<String> {
+    for candidate in [&enclosure, &link, &guid].into_iter().flatten() {
+        if has_newznab_download_function(candidate) {
+            return Some(candidate.clone());
+        }
+    }
+    enclosure.or(link)
+}
+
+fn push_general_ref(
+    text: &mut String,
+    reference: quick_xml::events::BytesRef<'_>,
+) -> Result<(), NewznabError> {
+    let name = reference
+        .xml10_content()
+        .map_err(|_| NewznabError::Malformed("malformed entity reference"))?;
+    let escaped = format!("&{name};");
+    let decoded = quick_xml::escape::unescape(&escaped)
+        .map_err(|_| NewznabError::Malformed("unsupported entity reference"))?;
+    text.push_str(&decoded);
+    Ok(())
+}
+
 pub fn parse_search_response(xml: &str) -> Result<SearchPage, NewznabError> {
     use quick_xml::events::Event;
 
@@ -272,6 +317,9 @@ pub fn parse_search_response(xml: &str) -> Result<SearchPage, NewznabError> {
                     }
                 }
             }
+            Event::GeneralRef(reference) => {
+                push_general_ref(&mut text, reference)?;
+            }
             Event::Text(t) => {
                 let piece = t
                     .xml10_content()
@@ -286,7 +334,11 @@ pub fn parse_search_response(xml: &str) -> Result<SearchPage, NewznabError> {
                     b"item" => {
                         in_item = false;
                         if let Some(item) = current.take() {
-                            let nzb_url = item.enclosure_url.or(item.link.clone());
+                            let nzb_url = select_nzb_url(
+                                item.enclosure_url,
+                                item.link.clone(),
+                                item.guid.clone(),
+                            );
                             if let Some(nzb_url) = nzb_url {
                                 let release = ReleaseInfo::parse(&item.title);
                                 page.items.push(SearchItem {
@@ -1094,11 +1146,50 @@ mod tests {
         assert_eq!(first.published_epoch_secs, expected);
 
         let second = &page.items[1];
+        assert_eq!(second.nzb_url, "https://idx.example/api?t=get&id=ss0102");
         assert_eq!(second.season, Some(1));
         assert_eq!(second.episode, Some(2));
         assert_eq!(
             second.release.media_kind(&second.categories, second.season),
             MediaKind::Tv
+        );
+    }
+
+    #[test]
+    fn gercek_indirme_fonksiyonu_tasiyan_url_adayi_secilir() {
+        let xml = r#"<rss version="2.0"><channel>
+          <item>
+            <title>Link.Candidate.2024</title>
+            <guid isPermaLink="true">https://idx.example/details/link</guid>
+            <link>https://idx.example/api?apikey=TESTPASS123&amp;id=link-sealed&amp;t=get</link>
+            <enclosure url="https://idx.example/api?apikey=TESTPASS123" length="10" type="application/x-nzb"/>
+          </item>
+          <item>
+            <title>Guid.Candidate.2024</title>
+            <guid isPermaLink="false">https://idx.example/api?t=get&amp;id=guid-sealed&amp;apikey=TESTPASS123</guid>
+            <link>https://idx.example/details/guid</link>
+            <enclosure url="https://idx.example/api?apikey=TESTPASS123" length="10" type="application/x-nzb"/>
+          </item>
+          <item>
+            <title>Direct.Enclosure.2024</title>
+            <guid isPermaLink="false">opaque-guid</guid>
+            <link>https://idx.example/details/direct</link>
+            <enclosure url="https://idx.example/files/direct.nzb" length="10" type="application/x-nzb"/>
+          </item>
+        </channel></rss>"#;
+        let page = parse_search_response(xml).unwrap();
+        assert_eq!(page.items.len(), 3);
+        assert_eq!(
+            page.items[0].nzb_url,
+            "https://idx.example/api?apikey=TESTPASS123&id=link-sealed&t=get"
+        );
+        assert_eq!(
+            page.items[1].nzb_url,
+            "https://idx.example/api?t=get&id=guid-sealed&apikey=TESTPASS123"
+        );
+        assert_eq!(
+            page.items[2].nzb_url,
+            "https://idx.example/files/direct.nzb"
         );
     }
 

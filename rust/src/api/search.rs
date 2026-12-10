@@ -72,6 +72,16 @@ fn map_http_error(error: HttpError) -> String {
     error.to_string()
 }
 
+fn is_missing_t_error(response: &http::HttpResponse) -> bool {
+    response.status == 400
+        && std::str::from_utf8(&response.body)
+            .ok()
+            .and_then(|text| newznab::parse_error_xml(text).ok().flatten())
+            .is_some_and(|(code, description)| {
+                code == 200 && description.trim() == "Missing parameter (t)"
+            })
+}
+
 fn safe_http_status_error(status: u16, body: &[u8]) -> String {
     let detail = std::str::from_utf8(body)
         .ok()
@@ -419,6 +429,63 @@ fn renew_indexer_api_key(config: &IndexerConfigDto, nzb_url: &str) -> String {
     result
 }
 
+/// Repairs only the server's explicit missing-`t` response. The URL must be
+/// the configured Newznab API endpoint and carry a non-empty id; all other raw
+/// query components and the fragment stay untouched.
+fn with_newznab_get_function(config: &IndexerConfigDto, nzb_url: &str) -> String {
+    if !http::same_origin(&config.base_url, nzb_url) {
+        return nzb_url.to_string();
+    }
+    let (without_fragment, fragment) = nzb_url
+        .split_once('#')
+        .map_or((nzb_url, None), |(head, tail)| (head, Some(tail)));
+    let (path, query) = without_fragment
+        .split_once('?')
+        .map_or((without_fragment, ""), |(path, query)| (path, query));
+    let api_endpoint = newznab::build_api_url(&config.base_url, &[]);
+    if !path
+        .trim_end_matches('/')
+        .eq_ignore_ascii_case(api_endpoint.trim_end_matches('/'))
+    {
+        return nzb_url.to_string();
+    }
+    let mut has_id = false;
+    let mut has_nonempty_t = false;
+    for parameter in query.split('&') {
+        let (name, value) = parameter.split_once('=').unwrap_or((parameter, ""));
+        if name.eq_ignore_ascii_case("id") && !value.trim().is_empty() {
+            has_id = true;
+        }
+        if name.eq_ignore_ascii_case("t") && !value.trim().is_empty() {
+            has_nonempty_t = true;
+        }
+    }
+    if !has_id || has_nonempty_t {
+        return nzb_url.to_string();
+    }
+
+    let mut parameters = Vec::new();
+    let mut function_written = false;
+    for parameter in query.split('&').filter(|part| !part.is_empty()) {
+        let name = parameter.split('=').next().unwrap_or_default();
+        if name.eq_ignore_ascii_case("t") && !function_written {
+            parameters.push("t=get".to_string());
+            function_written = true;
+        } else {
+            parameters.push(parameter.to_string());
+        }
+    }
+    if !function_written {
+        parameters.push("t=get".to_string());
+    }
+    let mut result = format!("{path}?{}", parameters.join("&"));
+    if let Some(fragment) = fragment {
+        result.push('#');
+        result.push_str(fragment);
+    }
+    result
+}
+
 /// Arama sonucunun NZB'sini geçici dizine indirir ve dosya yolunu döndürür.
 /// Yanıtın gerçekten NZB olduğu kök öğe kokusuyla doğrulanır; HTML hata
 /// sayfaları oynatıcıya kadar ilerleyemez.
@@ -433,24 +500,37 @@ pub fn newznab_download_nzb(
     suggested_name: String,
     download_dir: Option<String>,
 ) -> Result<String, String> {
-    let primary_url = with_indexer_api_key(&config, &nzb_url);
+    let mut current_url = with_indexer_api_key(&config, &nzb_url);
     let mut response = RUNTIME
         .block_on(http::http_get(
-            &primary_url,
+            &current_url,
             MAX_NZB_BYTES,
             DOWNLOAD_TIMEOUT,
         ))
         .map_err(map_http_error)?;
 
-    // A stale embedded credential gets one chance to recover. A 400 is a
-    // request/parameter problem, not evidence that rewriting a signed URL is
-    // safe, so it is deliberately not a retry signal.
+    // A stale embedded credential gets one chance to recover. A 400 is never
+    // a credential-rewrite signal; only its explicit missing-`t` protocol case
+    // receives the narrowly scoped repair below.
     if response.status == 401 {
-        let renewed_url = renew_indexer_api_key(&config, &primary_url);
-        if renewed_url != primary_url {
+        let renewed_url = renew_indexer_api_key(&config, &current_url);
+        if renewed_url != current_url {
+            current_url = renewed_url;
             response = RUNTIME
                 .block_on(http::http_get(
-                    &renewed_url,
+                    &current_url,
+                    MAX_NZB_BYTES,
+                    DOWNLOAD_TIMEOUT,
+                ))
+                .map_err(map_http_error)?;
+        }
+    }
+    if is_missing_t_error(&response) {
+        let repaired_url = with_newznab_get_function(&config, &current_url);
+        if repaired_url != current_url {
+            response = RUNTIME
+                .block_on(http::http_get(
+                    &repaired_url,
                     MAX_NZB_BYTES,
                     DOWNLOAD_TIMEOUT,
                 ))
@@ -598,6 +678,37 @@ mod tests {
             ),
             "http://LOCALHOST:6767/newznab/api?apikey=current%20key%2B%26&id=sealed&t=get"
         );
+    }
+
+    #[test]
+    fn eksik_t_yalniz_api_indirme_adresinde_ve_id_ile_tamamlanir() {
+        let config = IndexerConfigDto {
+            id: "streamnzb".to_string(),
+            base_url: "http://localhost:6767/newznab".to_string(),
+            api_key: "current".to_string(),
+        };
+        assert_eq!(
+            with_newznab_get_function(
+                &config,
+                "http://LOCALHOST:6767/newznab/api?apikey=old&id=a%2Bb&sig=x%2By#keep"
+            ),
+            "http://LOCALHOST:6767/newznab/api?apikey=old&id=a%2Bb&sig=x%2By&t=get#keep"
+        );
+        assert_eq!(
+            with_newznab_get_function(
+                &config,
+                "http://localhost:6767/newznab/api?t=&apikey=old&id=x"
+            ),
+            "http://localhost:6767/newznab/api?t=get&apikey=old&id=x"
+        );
+        for url in [
+            "http://localhost:6767/other/api?apikey=old&id=x",
+            "http://localhost:6767/newznab/api?apikey=old",
+            "http://localhost:6767/newznab/api?t=search&apikey=old&id=x",
+            "http://other.example/newznab/api?apikey=old&id=x",
+        ] {
+            assert_eq!(with_newznab_get_function(&config, url), url);
+        }
     }
 
     #[test]
@@ -761,6 +872,47 @@ mod tests {
         );
         assert!(requests[1]
             .starts_with("GET /newznab/api?apikey=current%20key&id=sealed&t=get HTTP/1.1\r\n"));
+        drop(requests);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn streamnzb_eksik_t_yanitinda_get_tamamlama_testi() {
+        let nzb: &'static str = Box::leak(
+            format!("<?xml version=\"1.0\"?><nzb><!--{}--></nzb>", "x".repeat(4096))
+                .into_boxed_str(),
+        );
+        let (port, captured) = spawn_sequence_responder(vec![
+            http_status_wrap(
+                400,
+                "Bad Request",
+                "<error code=\"200\" description=\"Missing parameter (t)\"/>",
+            ),
+            http_wrap(nzb),
+        ]);
+        let mut config = local_indexer_config(port);
+        config.base_url = format!("http://127.0.0.1:{port}/newznab");
+        config.api_key = "current".to_string();
+        let dir = std::env::temp_dir().join(format!(
+            "zanzibarr-newznab-missing-t-test-{}-{port}",
+            std::process::id()
+        ));
+        let path = newznab_download_nzb(
+            config,
+            format!("http://127.0.0.1:{port}/newznab/api?apikey=current&id=A-b_c123"),
+            "Movie.2024".to_string(),
+            Some(dir.to_string_lossy().into_owned()),
+        )
+        .unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains("<nzb"));
+        let requests = captured.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with(
+            "GET /newznab/api?apikey=current&id=A-b_c123 HTTP/1.1\r\n"
+        ));
+        assert!(requests[1].starts_with(
+            "GET /newznab/api?apikey=current&id=A-b_c123&t=get HTTP/1.1\r\n"
+        ));
         drop(requests);
         let _ = std::fs::remove_dir_all(&dir);
     }
