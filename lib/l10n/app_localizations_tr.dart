@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -965,6 +966,21 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get settingsIndexerProxyHint =>
       'Prowlarr / NZBHydra2: Newznab-uyumlu API adreslerini ekleyin (ör. http://prowlarr:9696/prowlarr/1/api ya da http://hydra:5075/api) ve uygulama API anahtarını girin.';
+
+  @override
+  String get settingsWebSectionTitle => 'Web\'den ayar (telefon / PC)';
+
+  @override
+  String get settingsWebSectionSubtitle =>
+      'TV\'de klavye yok: aynı ağdaki bir telefon veya bilgisayarın tarayıcısından bu adresi aç, sunucu/indexer/altyazı/metadata ayarlarını oradan yaz.';
+
+  @override
+  String get settingsWebHint =>
+      'Adres erişim anahtarını kendi içinde taşır. Anahtar yalnızca uygulamanın güvenli deposu silinirse değişir.';
+
+  @override
+  String get settingsWebUnavailable =>
+      'Bu cihazda web ayar sunucusu çalışmıyor.';
 
   @override
   String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';

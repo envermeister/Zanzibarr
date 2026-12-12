@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'player/playback_tabs.dart';
 import 'player/player_launcher.dart';
 import 'player/player_screen.dart';
 import 'settings/ui_preferences.dart';
+import 'settings/web_settings_server.dart';
 
 export 'app_shell.dart' show HomeScreen, ZanzibarrApp, ZanzibarrBootstrap;
 
@@ -31,6 +33,14 @@ void main() {
   if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     PlaybackTabsCoordinator.enable();
   }
+
+  // Web'den ayar: ev ağında http://CIHAZ-IP:8099/?t=TOKEN adresinden
+  // sunucu/indexer/TMDB/altyazı ayarları yazılır (TV'de klavye gerekmez).
+  unawaited(
+    WebSettingsServer.shared.start().catchError((Object error) {
+      debugPrint('Web ayar sunucusu başlatılamadı: ' + error.toString());
+    }),
+  );
 
   // Developer diagnostics: open an NZB directly at startup.
   final debugNzb = Platform.environment['ZANZIBARR_DEBUG_NZB'];
