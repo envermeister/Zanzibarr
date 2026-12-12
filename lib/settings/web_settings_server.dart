@@ -266,12 +266,13 @@ class WebSettingsServer {
       final id = rawId.isEmpty ? ProviderProfile.newId() : rawId;
       final previous = byId[id];
       final password = _unmask(_text(raw['password']), previous?.password);
+      final address = _splitHost(_text(raw['host']));
       final profile = ProviderProfile(
         id: id,
-        label: _text(raw['label']),
-        host: _text(raw['host']),
-        port: _int(raw['port'], previous?.port ?? 563),
-        username: _text(raw['username']),
+        label: _text(raw['label']).trim(),
+        host: address.host,
+        port: address.port ?? _int(raw['port'], previous?.port ?? 563),
+        username: _text(raw['username']).trim(),
         password: password,
         maxConnections:
             _int(raw['maxConnections'], previous?.maxConnections ?? 10),
@@ -437,6 +438,23 @@ class WebSettingsServer {
   }
 
   static String _text(Object? raw) => raw is String ? raw : '';
+
+  /// Sunucu adresi alanına tam URL, sonda boşluk veya 'host:port' yazılmış
+  /// olabilir; kaydetmeden önce sadeleştir (aksi halde DNS çözümlemesi patlar).
+  static ({String host, int? port}) _splitHost(String raw) {
+    var value = raw.trim();
+    final scheme = value.indexOf('://');
+    if (scheme >= 0) value = value.substring(scheme + 3);
+    final slash = value.indexOf('/');
+    if (slash >= 0) value = value.substring(0, slash);
+    final colon = value.indexOf(':');
+    if (colon <= 0) return (host: value, port: null);
+    final port = int.tryParse(value.substring(colon + 1).trim());
+    if (port == null || port <= 0 || port > 65535) {
+      return (host: value, port: null);
+    }
+    return (host: value.substring(0, colon), port: port);
+  }
 
   static int _int(Object? raw, int fallback) => switch (raw) {
         int value => value,
