@@ -52,7 +52,7 @@ Key directories:
 - `vendor/` — `unrar-rs` + `unrar-sys` (**patched fork**, see §5), `media_kit_libs_android_video`, `media_kit_libs_macos_video`, `media_kit_video` (Linux isolated-EGL patch from media-kit PR #1466).
 - `rust_builder/` — cargokit bridge. `tools/` — `zanzibarr-cli` (NNTP/keychain CLI), asset scripts.
 - `docs/` — website (`index.html`, Vue via CDN), `docs/releases/vX.Y.md` (release notes, referenced by CI `body_path`), `docs/screenshots/`.
-- `.github/workflows/` — `android|windows|linux|ios-build.yml` (`workflow_dispatch` + reusable `workflow_call`), `tv-build.yml` (Tizen 6.0/10.0 + webOS 26) and `release.yml` (see §5).
+- `.github/workflows/` — `android|windows|linux|ios-build.yml` (`workflow_dispatch` + reusable `workflow_call`), `tv-build.yml` (Tizen 6.0/7.0/10.0 + webOS 26) and `release.yml` (see §5).
 
 ## 3. Provider, indexer, accounts
 
@@ -103,6 +103,8 @@ Release pipeline (v1.4+):
 Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open NZB directly at startup), `ZANZIBARR_DEBUG_PROBE=1` (dump video params + audio tracks to stdout).
 
 ## 6. Current state (updated 2026-12-11)
+
+**Tizen 7.0 arm variant (2026-12-12, PR branch):** added `tizen/tizen-manifest-7.0.xml` (api 7.0; otherwise identical to the 6.0 manifest), a 7.0 arm in `tools/build_tizen.sh` (GCC 9.2 plus `platforms/tizen-7.0/iot-headed/rootstraps/iot-headed-7.0-device.core`, because the SDK publishes no 7.0 TV rootstrap) and a 7.0 matrix entry in `.github/workflows/tv-build.yml` that installs `IOT-Headed-7.0-NativeAppDevelopment` + `-CLI`. A WSL build driven by the repo script produced `zanzibarr-tizen-7.0-arm.tpk` (SHA-256 `ae1d506081f3637e9ddc328be4584271960a22cffd672ea5a9ae10866a910afc`, ELF32 ARM EABI5 softfp engine, no dynamic `libstdc++`), which passed `tools/verify_tv_package.sh`. The package is test-signed (TESTPASS123) and no physical Tizen 7 device has been tested.
 
 **Consolidated v2.3 release (2026-12-11):** at the owner's request, the separate Android/Tizen test releases were replaced by one public **v2.3** release with **13 assets**. Android CI [48822332934](https://github.com/envermeister/Zanzibarr/actions/runs/48822332934) initially failed on a Maven Central HTTP 429 before build/signing, then passed on rerun at `95f50e9`. All four APKs independently match persistent certificate `91b2cb881ddc26b43eae6e50ce64650cb6437f709ee53a03d4a53f7db48f8510`, version codes `2014`/`1014`/`4014`/`14` and archive checks: arm64 SHA-256 `1d352cf513d57def5998110950e3da5d2391bf67bcff8261f48ba673305f5143`, v7a `caa19712c5038f05b96350689ea17d2ff7c0312ef4733821f68a79c45581cc49`, x86_64 `97b9264ec241610fe0883bd5b272993d6008edb543987f2689bb4ad6696e4c48`, universal `78490f3fc0a6ecf58ab6115d9d14490104fc58d92069f0e65ec7897e5213ba18`. The four independently verified `e1fd418` Tizen TPKs were uploaded alongside them (hashes in the following entry). Windows/macOS/Linux/iOS/webOS assets were not replaced. All eight Android/Tizen direct `releases/download/v2.3/...` URLs return HTTP 200 and every fresh download matches its verified CI artifact byte-for-byte; the release body matches `docs/releases/v2.3.md`. The old `ota-signing-test` and `tizen-startup-test` releases and tags were deleted, leaving v2.3 as Latest. Original random-debug-signed installations still require the documented one-time uninstall/reinstall (data cleared); previous persistent-test users keep the certificate. Issue #14 received consolidated-link comment `7627256995`. Physical device/live-account confirmations remain pending.
 
@@ -403,6 +405,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **Android C++ runtime:** engine `.so` links `libc++_shared`, which must be *packaged into the APK* (`copyLibcxxShared` task) — static linking was tried and abandoned (`--undefined-version` hacks in CI).
 - **Persistent Android release signing:** CI uses one backed-up identity, exposed through job-level secrets and `release.yml` `secrets: inherit`. Never regenerate it during a routine release or let CI fall back to a fresh debug key. `tools/verify_android_signing.sh` accepts both build-tools 36/37 output forms and checks every split/universal APK against public cert SHA-256 `91b2cb881ddc26b43eae6e50ce64650cb6437f709ee53a03d4a53f7db48f8510`; the temporary keystore is removed with `always()`. Private material lives only in the macOS keychain and GitHub Actions secrets. Older installations need a one-time uninstall/reinstall because their random debug certificates cannot be matched retroactively.
 - **OTA via GitHub Releases:** update check reads latest release; Android installs in-app through a FileProvider content URI; desktop links out.
+
+- **Tizen 7.0 arm variant (2026-12-12)** — `tizen/tizen-manifest-7.0.xml` plus a `7.0` arm in `tools/build_tizen.sh` and `.github/workflows/tv-build.yml`. Tizen 7.0 has no public TV rootstrap, so the build uses `platforms/tizen-7.0/iot-headed/rootstraps/iot-headed-7.0-device.core` with the GCC 9.2 toolchain, and CI installs `IOT-Headed-7.0-NativeAppDevelopment` + `-CLI`. `zanzibarr-tizen-7.0-arm.tpk` built locally and passed `tools/verify_tv_package.sh` (SHA-256 `ae1d506081f3637e9ddc328be4584271960a22cffd672ea5a9ae10866a910afc`). Test-signed only; no physical Tizen 7 device validation yet.
 
 ## 10. Onboarding order for a fresh agent
 

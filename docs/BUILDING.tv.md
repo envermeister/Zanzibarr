@@ -18,7 +18,7 @@ What the guide establishes:
 
 Zanzibarr's mapping:
 
-- `tizen/tizen-manifest.xml` targets the Tizen 6.0 API line; `tizen/tizen-manifest-10.0.xml` targets the 2026 line. `tools/build_tizen.sh` selects the manifest, GCC version and sysroot together. For 2026, the public `tizen` rootstrap (`tizen-10.0-device.core`) is used because `tv-samsung` is not publicly available; this matches flutter-tizen's own fallback logic.
+- `tizen/tizen-manifest.xml` targets the Tizen 6.0 API line, `tizen/tizen-manifest-7.0.xml` the 7.0 line (still GCC 9.2) and `tizen/tizen-manifest-10.0.xml` the 2026 line. `tools/build_tizen.sh` selects the manifest, GCC version and sysroot together. For 2026, the public `tizen` rootstrap (`tizen-10.0-device.core`) is used because `tv-samsung` is not publicly available; this matches flutter-tizen's own fallback logic.
 - The existing visible D-pad focus style and `PlayerKeyboardControls` are reused. No touchscreen-only interaction is required for search, settings or playback.
 - The Tizen build uses `video_player_tizen` and its Tizen Media Player implementation. It supports seek, speed, volume and audio-track enumeration/selection. Seeking is nearest-keyframe and works at 1× speed, matching the plugin's documented limitation.
 - `tizen/App.cs` selects `FlutterUIThreadPolicy.RunOnSeparateThread` before engine creation. Rust `dlopen`/FRB setup contains synchronous FFI; keeping that work off Tizen's app-framework thread prevents a slow native call from blocking app-control handling and tripping the launch watchdog. The shared bootstrap allows up to 750 ms for its first startup frame, then always continues engine initialization and the error surface; it does not gate the home screen on non-critical UI-preference reads, and shares the same in-flight initialization across timeout retries.
@@ -138,6 +138,11 @@ export PATH="$FLUTTER_TIZEN_HOME/bin:$PATH"
 tools/build_tizen.sh 6.0
 tools/verify_tv_package.sh tizen dist/tizen/zanzibarr-tizen-6.0-arm.tpk
 
+# 7.0 models — GCC 9.2 line; there is no public 7.0 TV rootstrap, so the
+# script selects the SDK's IOT-headed 7.0 device core
+tools/build_tizen.sh 7.0
+tools/verify_tv_package.sh tizen dist/tizen/zanzibarr-tizen-7.0-arm.tpk
+
 # 2026 models — requires the GCC 14.2/Tizen 10 SDK line
 tools/build_tizen.sh 10.0
 tools/verify_tv_package.sh tizen dist/tizen/zanzibarr-tizen-10.0-arm.tpk
@@ -162,7 +167,7 @@ The verifier extracts the engine from each TPK/IPK and checks ARM ELF, SONAME an
 
 ### CI
 
-`.github/workflows/tv-build.yml` has three jobs: Tizen 6.0, Tizen 10.0 and webOS 26. It publishes test-signed/test-development artifacts without production credentials; real-device installation and playback remain owner validation steps.
+`.github/workflows/tv-build.yml` has four jobs: Tizen 6.0, Tizen 7.0, Tizen 10.0 and webOS 26. It publishes test-signed/test-development artifacts without production credentials; real-device installation and playback remain owner validation steps.
 
 ## Verification status
 
