@@ -9,6 +9,7 @@ import 'indexer_settings.dart';
 import 'opensubtitles_settings.dart';
 import 'provider_settings.dart';
 import 'ui_preferences.dart';
+import 'web_settings_server.dart';
 
 /// FRB `newznabCheckCaps` imzası; testlerde sahte enjekte edilebilir.
 typedef NewznabCapsFn =
@@ -1005,6 +1006,80 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// Web'den ayar bölümü: uygulamanın içindeki ayar sunucusunun adresi.
+  /// Tizen TV'de klavye olmadığı için sunucu/indexer/TMDB/altyazı
+  /// ayarları ev ağındaki bir tarayıcıdan düzenlenir.
+  /// Web ayar sunucusu uygulama açılışında başlamadıysa (port ya da güvenli
+  /// depo hatası) kullanıcı buradan yeniden dener.
+  Future<void> _startWebServer() async {
+    await WebSettingsServer.shared.start();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Widget _buildWebSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final foreground = Theme.of(context).colorScheme.onSurface;
+    final url = WebSettingsServer.activeUrl;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 30),
+        Text(
+          l10n.settingsWebSectionTitle,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.35,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          l10n.settingsWebSectionSubtitle,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: foreground.withValues(alpha: 0.45),
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 24),
+        _SettingsCard(
+          children: [
+            SelectableText(
+              url ?? l10n.settingsWebUnavailable,
+              style: TextStyle(color: foreground, fontSize: 15),
+            ),
+            if (url != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                l10n.settingsWebHint,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: foreground.withValues(alpha: 0.45),
+                  height: 1.4,
+                ),
+              ),
+            ],
+            if (url == null && (WebSettingsServer.activeError ?? '').isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SelectableText(
+                WebSettingsServer.activeError!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                  height: 1.4,
+                ),
+              ),
+            ],
+            if (url == null) ...[
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _startWebServer,
+                child: Text(l10n.settingsWebRetry),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
   /// Ayarlar ekranındaki metadata bölümü: TMDB ve OMDb API anahtarları +
   /// açma/kapama anahtarı. Anahtarlar yalnızca OS secure storage'da tutulur;
   /// hiçbir yere yazılmaz/loglanmaz (AGENTS.md §4.1).
@@ -1359,6 +1434,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
                     children: [
+                      _buildWebSection(context),
                       if (widget.uiPreferences case final prefs?) ...[
                         Text(
                           l10n.appSectionTitle,

@@ -1802,6 +1802,30 @@ abstract class AppLocalizations {
   /// **'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.'**
   String get settingsIndexerProxyHint;
 
+  /// No description provided for @settingsWebSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings from web (phone / PC)'**
+  String get settingsWebSectionTitle;
+
+  /// No description provided for @settingsWebSectionSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'A TV has no keyboard: open this address in the browser of a phone or computer on the same network and edit the server, indexer, subtitle and metadata settings from there.'**
+  String get settingsWebSectionSubtitle;
+
+  /// No description provided for @settingsWebHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The address carries its own access key. It changes only when the app\'s secure storage is cleared.'**
+  String get settingsWebHint;
+
+  /// No description provided for @settingsWebUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The web settings server is not running on this device.'**
+  String get settingsWebUnavailable;
+
   /// No description provided for @settingsMetadataSectionTitle.
   ///
   /// In en, this message translates to:

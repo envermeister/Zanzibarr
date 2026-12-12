@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -966,6 +967,21 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get settingsIndexerProxyHint =>
       'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.';
+
+  @override
+  String get settingsWebSectionTitle => 'Settings from web (phone / PC)';
+
+  @override
+  String get settingsWebSectionSubtitle =>
+      'A TV has no keyboard: open this address in the browser of a phone or computer on the same network and edit the server, indexer, subtitle and metadata settings from there.';
+
+  @override
+  String get settingsWebHint =>
+      'The address carries its own access key. It changes only when the app\'s secure storage is cleared.';
+
+  @override
+  String get settingsWebUnavailable =>
+      'The web settings server is not running on this device.';
 
   @override
   String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';

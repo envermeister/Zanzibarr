@@ -105,6 +105,7 @@ flutter:
     - assets/fonts/DejaVu-LICENSE.txt
     - assets/licenses/fontconfig.txt
     - assets/licenses/libxml2.txt
+    - assets/settings_ui/index.html
 
   # Altyazı font kataloğu (lib/player/subtitle_fonts.dart): aynı TTF'ler hem
   # Flutter UI önizlemesi (menüde kendi fontuyla gösterim) hem de libmpv
