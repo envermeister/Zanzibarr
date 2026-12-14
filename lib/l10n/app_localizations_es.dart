@@ -971,6 +971,23 @@ class AppLocalizationsEs extends AppLocalizations {
       'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.';
 
   @override
+  String get settingsHttpSectionTitle => 'HTTP requests';
+
+  @override
+  String get settingsHttpSectionSubtitle =>
+      'Set an optional custom User-Agent for indexers, Easynews, metadata and updates. OpenSubtitles keeps its required identifier; NNTP is unaffected.';
+
+  @override
+  String get settingsHttpUserAgentLabel => 'Custom User-Agent';
+
+  @override
+  String get settingsHttpUserAgentHint =>
+      'Blank = default · visible ASCII only · maximum 200 characters';
+
+  @override
+  String get settingsHttpSaveLabel => 'Save User-Agent';
+
+  @override
   String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';
 
   @override

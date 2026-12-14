@@ -13,7 +13,7 @@
   <a href="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml"><img src="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml/badge.svg" alt="Android build"></a>
   <a href="https://github.com/envermeister/zanzibarr/releases/latest"><img src="https://img.shields.io/github/v/release/envermeister/zanzibarr?label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20Android%20TV%20%C2%B7%20iOS%20%C2%B7%20Tizen%20%C2%B7%20webOS-blue" alt="platforms">
-  <img src="https://img.shields.io/badge/tests-350%20Rust%20%2B%20379%20Flutter-brightgreen" alt="tests">
+  <img src="https://img.shields.io/badge/tests-352%20Rust%20%2B%20388%20Flutter-brightgreen" alt="tests">
   <a href="https://buymeacoffee.com/envermeister"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%20Zanzibarr-FFDD00?logo=buy-me-a-coffee&logoColor=black" alt="Support on Buy Me a Coffee"></a>
   <a href="https://ko-fi.com/envermeister"><img src="https://img.shields.io/badge/Ko--fi-support%20Zanzibarr-F16061?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -53,7 +53,8 @@ Zanzibarr turns Usenet into your personal streaming library. Point it at any `.n
 - **In-app trailers on desktop** — yt-dlp + ffmpeg cache one 720–1080p-preferred file for repeat playback. Mobile and native TV profiles retain the external-browser fallback without requiring media_kit.
 - **Linux H/W video** — the vendored media_kit_video isolated-EGL fix keeps Impeller enabled and avoids the Flutter 3.38+ silent software-rendering fallback. Linux still uses system libmpv.
 - **NVIDIA Shield compatibility + D-pad repair** — a Shield-only Impeller fallback addresses the upstream black-video/ImageReader path; Tune opens settings directly, slider focus traps are removed and software-decoding choices survive inactive DV resets.
-- **StreamNZB NZB grab fix** — missing, stale or alias API-key parameters are renewed from the profile that produced the result, only on the same origin. Sealed `t=get` links work without forwarding credentials to external hosts.
+- **StreamNZB NZB grab fix** — quick-xml `GeneralRef` events no longer drop `&amp;` separators and merge `apikey`, `id` and `t=get` into one malformed parameter. Existing non-empty credentials, sealed IDs and signatures are preserved; only missing/empty keys are completed, with one same-origin retry after 401 and a guarded missing-`t` recovery.
+- **Custom HTTP User-Agent** — set an optional identity in **Settings → HTTP requests** for indexers, Easynews, TMDB/OMDb metadata, catalogs, posters and update checks/downloads. Blank restores the previous behavior; visible-ASCII values up to 200 characters are accepted, while OpenSubtitles keeps its required `Zanzibarr v2.3` identifier and NNTP is unchanged.
 
 Read the [full v2.3 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.3).
 

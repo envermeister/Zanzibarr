@@ -12,6 +12,7 @@ import 'player/playback_tabs.dart';
 import 'player/player_launcher.dart';
 import 'update/update_service.dart';
 import 'search/search_screen.dart';
+import 'settings/http_user_agent.dart';
 import 'settings/indexer_settings.dart';
 import 'settings/settings_screen.dart';
 import 'settings/ui_preferences.dart';
@@ -64,6 +65,8 @@ Future<void> initializeNativeEngine(
   // platform key manager. They update the home screen when ready, but must not
   // hold the entire application behind the native engine startup gate.
   await engine;
+  // Restore the custom header without making secure storage a startup gate.
+  unawaited(HttpUserAgentStore().load().catchError((Object _) => ''));
 }
 
 /// İlk native çağrı hata verse veya takılsa bile boş pencere yerine anlaşılır

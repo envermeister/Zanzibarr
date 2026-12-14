@@ -1802,6 +1802,36 @@ abstract class AppLocalizations {
   /// **'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.'**
   String get settingsIndexerProxyHint;
 
+  /// No description provided for @settingsHttpSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP requests'**
+  String get settingsHttpSectionTitle;
+
+  /// No description provided for @settingsHttpSectionSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set an optional custom User-Agent for indexers, Easynews, metadata and updates. OpenSubtitles keeps its required identifier; NNTP is unaffected.'**
+  String get settingsHttpSectionSubtitle;
+
+  /// No description provided for @settingsHttpUserAgentLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom User-Agent'**
+  String get settingsHttpUserAgentLabel;
+
+  /// No description provided for @settingsHttpUserAgentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Blank = default · visible ASCII only · maximum 200 characters'**
+  String get settingsHttpUserAgentHint;
+
+  /// No description provided for @settingsHttpSaveLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Save User-Agent'**
+  String get settingsHttpSaveLabel;
+
   /// No description provided for @settingsMetadataSectionTitle.
   ///
   /// In en, this message translates to:

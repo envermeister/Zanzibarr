@@ -166,8 +166,8 @@ The verifier extracts the engine from each TPK/IPK and checks ARM ELF, SONAME an
 
 ## Verification status
 
-- Rust: 350 tests plus clippy.
-- Flutter: 379 tests plus 9 skips and analysis, including native-TV OK-to-edit IME behavior, metadata save success/error wiring, bounded first-frame/startup timeout, single-flight retry, non-blocking preferences, Tizen UI-thread/Skia/CI diagnostics, lazy/null-safe CKMC and verified-write configuration, TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
+- Rust: 352 tests plus clippy.
+- Flutter: 388 tests plus 9 skips and analysis, including custom User-Agent validation/persistence and request headers, native-TV OK-to-edit IME behavior, metadata save success/error wiring, bounded first-frame/startup timeout, single-flight retry, non-blocking preferences, Tizen UI-thread/Skia/CI diagnostics, lazy/null-safe CKMC and verified-write configuration, TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
 - Both isolated TV dependency profiles and both SDK analyzers pass.
 - The Tizen 6.0/GCC 9.2 and Tizen 10.0/GCC 14.2 engines were also built independently from CI. `readelf` confirmed ELF32/ARM, soft-float ABI and the expected SONAME, with no dynamic `libstdc++` dependency in either engine.
 - For v2.3, the TV workflow builds the release application sources with the current package verifier. All three downloaded Tizen 6.0 TPK, Tizen 10.0 TPK and webOS IPK artifacts must pass `tools/verify_tv_package.sh` again before they are uploaded to the release.

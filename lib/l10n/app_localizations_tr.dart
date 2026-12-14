@@ -967,6 +967,23 @@ class AppLocalizationsTr extends AppLocalizations {
       'Prowlarr / NZBHydra2: Newznab-uyumlu API adreslerini ekleyin (ör. http://prowlarr:9696/prowlarr/1/api ya da http://hydra:5075/api) ve uygulama API anahtarını girin.';
 
   @override
+  String get settingsHttpSectionTitle => 'HTTP istekleri';
+
+  @override
+  String get settingsHttpSectionSubtitle =>
+      'Indexer, Easynews, metadata ve güncellemeler için isteğe bağlı özel User-Agent belirleyin. OpenSubtitles zorunlu kimliğini korur; NNTP etkilenmez.';
+
+  @override
+  String get settingsHttpUserAgentLabel => 'Özel User-Agent';
+
+  @override
+  String get settingsHttpUserAgentHint =>
+      'Boş = varsayılan · yalnız görünür ASCII · en fazla 200 karakter';
+
+  @override
+  String get settingsHttpSaveLabel => 'User-Agent\'i kaydet';
+
+  @override
   String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';
 
   @override
