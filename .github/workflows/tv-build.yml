@@ -44,8 +44,17 @@ jobs:
         run: |
           sudo add-apt-repository ppa:deadsnakes/ppa
           sudo apt-get update
-          sudo apt-get install -y libncurses5 python3.8 libpython3.8 gettext \
-            libkf5itemmodels5 libkf5kiowidgets5 libkchart2 dbus-x11 gnome-keyring rsync
+          for attempt in 1 2 3; do
+            if sudo apt-get install -y libncurses5 python3.8 libpython3.8 gettext \
+              libkf5itemmodels5 libkf5kiowidgets5 libkchart2 dbus-x11 gnome-keyring rsync; then
+              break
+            fi
+            if [[ "$attempt" == "3" ]]; then
+              exit 1
+            fi
+            sudo apt-get update
+            sleep 10
+          done
 
       - name: Install Tizen SDK
         run: |
@@ -152,7 +161,13 @@ jobs:
         run: |
           npm install -g @webos-tools/cli
           ares -V
-          git clone --depth 1 https://github.com/lg-flutter-webos/flutter-webos.git "$FLUTTER_WEBOS_HOME"
+          mkdir -p "$FLUTTER_WEBOS_HOME"
+          git -C "$FLUTTER_WEBOS_HOME" init
+          git -C "$FLUTTER_WEBOS_HOME" remote add origin https://github.com/lg-flutter-webos/flutter-webos.git
+          # Keep the reviewed NDK 11.2-compatible toolchain instead of moving
+          # HEAD, whose newer engine artifacts require NDK 11.4 or newer.
+          git -C "$FLUTTER_WEBOS_HOME" fetch --depth 1 origin 950398131830e9bd5dc91e588c3db8f5c42322be
+          git -C "$FLUTTER_WEBOS_HOME" checkout --detach FETCH_HEAD
           export PATH="$FLUTTER_WEBOS_HOME/bin:$PATH"
           flutter-webos doctor -v
 

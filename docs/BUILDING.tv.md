@@ -68,7 +68,7 @@ Zanzibarr's mapping:
 - `tools/build_webos.sh` refuses to run on non-Linux hosts. CI uses Ubuntu 24.04; macOS developers can use LG's `linux/amd64` Dev Container.
 - The NDK license is explicit. The owner approved it for this build; CI sets `WEBOS_NDK_ACCEPT_EULA=1` only as a consequence of that approval. No silent license acceptance is encoded as a default recommendation for other developers.
 - webOS audio uses the platform default track and system-wide volume controls. Zanzibarr does not pretend that per-stream volume or audio-track selection is available there.
-- `video_player_webos`, secure storage, path provider, package info and URL launcher dependencies are pinned to a reviewed plugin commit, not an unpinned moving branch.
+- `video_player_webos`, secure storage, path provider, package info and URL launcher dependencies are pinned to a reviewed plugin commit, not an unpinned moving branch. CI also pins `flutter-webos` to `950398131830e9bd5dc91e588c3db8f5c42322be`, the reviewed NDK 11.2-compatible toolchain; newer moving-HEAD engine artifacts require NDK 11.4 or newer and must not silently change the release ABI.
 
 ## 4. LG: flutter-webos repository
 

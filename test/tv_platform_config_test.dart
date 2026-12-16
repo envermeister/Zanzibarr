@@ -120,6 +120,7 @@ void main() {
     expect(workflow, contains('default: separate'));
     expect(workflow, contains('ZANZIBARR_TIZEN_UI_THREAD_POLICY'));
     expect(workflow, contains('59570348ff13a4ecf664cc63f160fb561a03fef1'));
+    expect(workflow, contains('950398131830e9bd5dc91e588c3db8f5c42322be'));
   });
 
   test('Tizen secure storage creates its CKMC key lazily on first write', () {
