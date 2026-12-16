@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['6.0', '10.0']
+        api: ['6.0', '7.0', '10.0']
     env:
       TIZEN_SDK: /home/runner/tizen-studio
       FLUTTER_TIZEN_HOME: /home/runner/work/flutter-tizen
@@ -57,12 +57,19 @@ jobs:
       - name: Install Tizen native packages (${{ matrix.api }})
         run: |
           PM="$TIZEN_SDK/package-manager/package-manager-cli.bin"
-          # flutter-tizen's baseline checks require these packages on both
-          # lines; Tizen 10 additionally needs the 2026 GCC 14.2 toolchain.
-          "$PM" install NativeToolchain-Gcc-9.2 IOT-Headed-6.0-NativeAppDevelopment
+          # flutter-tizen's baseline checks require these packages on every
+          # line; Tizen 7.0 uses the IOT-headed 7.0 rootstrap, and Tizen 10
+          # additionally needs the 2026 GCC 14.2 toolchain.
+          if [[ "${{ matrix.api }}" == "7.0" ]]; then
+            "$PM" install NativeToolchain-Gcc-9.2 \
+              IOT-Headed-7.0-NativeAppDevelopment \
+              IOT-Headed-7.0-NativeAppDevelopment-CLI
+          else
+            "$PM" install NativeToolchain-Gcc-9.2 IOT-Headed-6.0-NativeAppDevelopment
+          fi
           if [[ "${{ matrix.api }}" == "6.0" ]]; then
             "$PM" install IOT-Headed-6.0-NativeAppDevelopment-CLI
-          else
+          elif [[ "${{ matrix.api }}" == "10.0" ]]; then
             "$PM" install NativeToolchain-Gcc-14.2 TIZEN-10.0-NativeAppDevelopment-CLI
           fi
 

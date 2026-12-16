@@ -50,18 +50,21 @@ void main() {
     }
   });
 
-  test('Tizen manifests request required privileges for both API lines', () {
+  test('Tizen manifests request required privileges for every API line', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final appVersion = RegExp(
       r'^version: ([0-9.]+)\+',
       multiLine: true,
     ).firstMatch(pubspec)!.group(1)!;
-    for (final path in [
-      'tizen/tizen-manifest.xml',
-      'tizen/tizen-manifest-10.0.xml',
-    ]) {
-      final manifest = File(path).readAsStringSync();
+    final manifests = {
+      'tizen/tizen-manifest.xml': '6.0',
+      'tizen/tizen-manifest-7.0.xml': '7.0',
+      'tizen/tizen-manifest-10.0.xml': '10.0',
+    };
+    for (final entry in manifests.entries) {
+      final manifest = File(entry.key).readAsStringSync();
       expect(manifest, contains('version="$appVersion"'));
+      expect(manifest, contains('api-version="${entry.value}"'));
       expect(manifest, contains('com.zanzibarr.zanzibarr'));
       expect(manifest, contains('http://tizen.org/privilege/internet'));
       expect(manifest, contains('http://tizen.org/privilege/mediastorage'));
@@ -74,13 +77,23 @@ void main() {
         ),
       );
     }
+  });
+
+  test('web settings is packaged but never starts during app startup', () {
     expect(
-      File('tizen/tizen-manifest.xml').readAsStringSync(),
-      contains('api-version="6.0"'),
+      File('pubspec.yaml').readAsStringSync(),
+      contains('assets/settings_ui/index.html'),
     );
+    expect(File('assets/settings_ui/index.html').existsSync(), isTrue);
+    for (final entrypoint in ['lib/main.dart', 'lib/tv_main.dart']) {
+      expect(
+        File(entrypoint).readAsStringSync(),
+        isNot(contains('WebSettingsServer.shared.start')),
+      );
+    }
     expect(
-      File('tizen/tizen-manifest-10.0.xml').readAsStringSync(),
-      contains('api-version="10.0"'),
+      File('lib/settings/settings_screen.dart').readAsStringSync(),
+      contains('WebSettingsServer.shared.start'),
     );
   });
 
@@ -100,7 +113,9 @@ void main() {
     expect(build, contains('UI_THREAD_ENUM=Separate'));
     expect(build, contains('UI_THREAD_ENUM=Platform'));
     expect(build, contains('ZANZIBARR_BUILD_LABEL'));
+    expect(build, contains('tizen-manifest-7.0.xml'));
     final workflow = File('.github/workflows/tv-build.yml').readAsStringSync();
+    expect(workflow, contains("api: ['6.0', '7.0', '10.0']"));
     expect(workflow, contains('tizen_ui_thread:'));
     expect(workflow, contains('default: separate'));
     expect(workflow, contains('ZANZIBARR_TIZEN_UI_THREAD_POLICY'));

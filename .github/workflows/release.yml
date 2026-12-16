@@ -2,7 +2,8 @@ name: Release
 
 # Sürüm akışı: notlar docs/releases/vX.Y.md altına yazılıp commit'lenir,
 # `git tag vX.Y && git push --tags` (veya `gh release create vX.Y ...`)
-# tetikler. Bu workflow dört platformu derleyip asset'leri release'e ekler;
+# tetikler. Bu workflow desktop/mobile platformları ve Tizen/webOS TV paketlerini
+# derleyip asset'leri aynı consolidated release'e ekler;
 # macOS paketi imza yerelde üretildiğinden elle eklenir
 # (gh release upload vX.Y dist/macos/zanzibarr-macos-arm64.zip).
 on:
@@ -27,9 +28,11 @@ jobs:
     uses: ./.github/workflows/linux-build.yml
   ios:
     uses: ./.github/workflows/ios-build.yml
+  tv:
+    uses: ./.github/workflows/tv-build.yml
 
   publish:
-    needs: [android, windows, linux, ios]
+    needs: [android, windows, linux, ios, tv]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,4 +58,6 @@ jobs:
             zanzibarr-windows-x64.zip
             zanzibarr-linux-x64.tar.gz
             zanzibarr-ios-unsigned.ipa
+            zanzibarr-tizen-*.tpk
+            zanzibarr-webos26-arm.ipk
           fail_on_unmatched_files: true

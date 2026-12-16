@@ -1,6 +1,6 @@
 # Building Zanzibarr for Samsung Tizen and LG webOS
 
-Zanzibarr's native TV entrypoints target Samsung Tizen TV and LG webOS 26 Re:New+. Test-signed/test-development packages are published with v2.3; physical-device validation and production signing remain separate steps. The desktop/mobile media_kit player is unchanged. TV builds use the official native `video_player` implementations and the same Rust NZB/NNTP/archive/range-server engine as every other platform.
+Zanzibarr's native TV entrypoints target Samsung Tizen TV and LG webOS 26 Re:New+. Test-signed/test-development packages are published with v2.4; physical-device validation and production signing remain separate steps. The desktop/mobile media_kit player is unchanged. TV builds use the official native `video_player` implementations and the same Rust NZB/NNTP/archive/range-server engine as every other platform.
 
 This document records the four upstream references used for the port, their distinct requirements, and Zanzibarr's build/verification model.
 
@@ -18,13 +18,14 @@ What the guide establishes:
 
 Zanzibarr's mapping:
 
-- `tizen/tizen-manifest.xml` targets the Tizen 6.0 API line; `tizen/tizen-manifest-10.0.xml` targets the 2026 line. `tools/build_tizen.sh` selects the manifest, GCC version and sysroot together. For 2026, the public `tizen` rootstrap (`tizen-10.0-device.core`) is used because `tv-samsung` is not publicly available; this matches flutter-tizen's own fallback logic.
+- `tizen/tizen-manifest.xml` targets the Tizen 6.0 API line, `tizen/tizen-manifest-7.0.xml` targets 7.0, and `tizen/tizen-manifest-10.0.xml` targets the 2026 line. `tools/build_tizen.sh` selects the manifest, GCC version and sysroot together. Tizen 7.0 uses GCC 9.2 and the public `iot-headed-7.0-device.core` rootstrap because no public TV rootstrap is available. For 2026, the public `tizen` rootstrap (`tizen-10.0-device.core`) is used with GCC 14.2 because `tv-samsung` is not publicly available; this matches flutter-tizen's own fallback logic.
 - The existing visible D-pad focus style and `PlayerKeyboardControls` are reused. `TvDpadTextField` also recognizes `ZANZIBARR_TV_OS` instead of relying only on Android's `TargetPlatform`: Tizen/webOS fields start read-only, explicit OK/tap opens the IME, and focus exit closes it. No touchscreen-only interaction is required for search, settings or playback.
 - The Tizen build uses `video_player_tizen` and its Tizen Media Player implementation. It supports seek, speed, volume and audio-track enumeration/selection. Seeking is nearest-keyframe and works at 1× speed, matching the plugin's documented limitation.
 - `tizen/App.cs` selects `FlutterUIThreadPolicy.RunOnSeparateThread` before engine creation. Rust `dlopen`/FRB setup contains synchronous FFI; keeping that work off Tizen's app-framework thread prevents a slow native call from blocking app-control handling and tripping the launch watchdog. The shared bootstrap allows up to 750 ms for its first startup frame, then always continues engine initialization and the error surface; it does not gate the home screen on non-critical UI-preference reads, and shares the same in-flight initialization across timeout retries.
-- Both manifests explicitly select **Skia** with `http://tizen.org/metadata/flutter_tizen/enable_impeller=false`. Flutter-Tizen 3.47.1+ otherwise enables Impeller by default; a device that cannot produce its first Impeller/EGL frame must not leave bootstrap waiting forever. Tizen CI pins flutter-tizen to reviewed hotfix `59570348ff13a4ecf664cc63f160fb561a03fef1` for reproducible A/B packages, and `tools/build_tizen.sh` accepts `ZANZIBARR_TIZEN_UI_THREAD_POLICY=separate|platform` for diagnostics. Startup views carry a `commit-thread-skia` build label so physical reports can identify the exact variant.
+- All three Tizen manifests explicitly select **Skia** with `http://tizen.org/metadata/flutter_tizen/enable_impeller=false`. Flutter-Tizen 3.47.1+ otherwise enables Impeller by default; a device that cannot produce its first Impeller/EGL frame must not leave bootstrap waiting forever. Tizen CI pins flutter-tizen to reviewed hotfix `59570348ff13a4ecf664cc63f160fb561a03fef1` for reproducible A/B packages, and `tools/build_tizen.sh` accepts `ZANZIBARR_TIZEN_UI_THREAD_POLICY=separate|platform` for diagnostics. Startup views carry a `commit-thread-skia` build label so physical reports can identify the exact variant.
 - The Tizen profile consumes the vendored `flutter_secure_storage_tizen` 0.1.6 with a minimal lazy-CKMC patch: native plugin registration no longer creates an AES key; the key is created/checked immediately before the first secure write. Writes replace even unreadable previous aliases and propagate CKMC save failures to Dart instead of false success. Encryption/decryption and application-ID lookups are also null/error checked so failed reads do not crash the native process. Credentials remain in Tizen Key Manager. Native TV startup update checks are disabled because these packages cannot install the desktop/mobile OTA assets.
-- Both Tizen manifests carry the `pubspec.yaml` package version (currently 2.3.0), preventing an installed TV package from identifying itself as an older release.
+- All three Tizen manifests carry the `pubspec.yaml` package version (currently 2.4.0), preventing an installed TV package from identifying itself as an older release.
+- The optional web settings editor is packaged on both TV platforms but never starts during application startup. Opening it requires an explicit Settings action, so cold launch creates neither a LAN listener nor the initial secure-storage/CKMC token write. The token-gated HTTP interface is intended only for a trusted LAN and can be stopped from the same section.
 - The Tizen plugin **does not support TV emulators**, so successful packaging is not a substitute for a real Samsung TV test.
 
 ## 2. Samsung Research: flutter-tizen repository
@@ -116,6 +117,7 @@ The engine still fetches only watched ranges. The native player—not Flutter—
 | Per-stream volume | Yes | System-wide volume |
 | OpenSubtitles SRT/WebVTT rendered by Flutter | Yes | Yes |
 | D-pad navigation | Yes | Yes |
+| Optional web settings editor (explicit start/stop) | Yes | Yes |
 | Local NZB file picker | Not in this TV profile | Not in this TV profile |
 | Smart Canvas / libmpv-only filters | Not available | Not available |
 | Custom libmpv Dolby Vision Profile 5 reshape | Not claimed | Not claimed |
@@ -137,6 +139,10 @@ export PATH="$FLUTTER_TIZEN_HOME/bin:$PATH"
 
 tools/build_tizen.sh 6.0
 tools/verify_tv_package.sh tizen dist/tizen/zanzibarr-tizen-6.0-arm.tpk
+
+# Tizen 7.0 — GCC 9.2 / public IOT-headed rootstrap
+tools/build_tizen.sh 7.0
+tools/verify_tv_package.sh tizen dist/tizen/zanzibarr-tizen-7.0-arm.tpk
 
 # 2026 models — requires the GCC 14.2/Tizen 10 SDK line
 tools/build_tizen.sh 10.0
@@ -162,14 +168,14 @@ The verifier extracts the engine from each TPK/IPK and checks ARM ELF, SONAME an
 
 ### CI
 
-`.github/workflows/tv-build.yml` has three jobs: Tizen 6.0, Tizen 10.0 and webOS 26. It publishes test-signed/test-development artifacts without production credentials; real-device installation and playback remain owner validation steps.
+`.github/workflows/tv-build.yml` has four jobs: Tizen 6.0, Tizen 7.0, Tizen 10.0 and webOS 26. It publishes test-signed/test-development artifacts without production credentials; real-device installation and playback remain owner validation steps. The release workflow also consumes these artifacts and publishes them under the same versioned release as desktop/mobile packages.
 
 ## Verification status
 
 - Rust: 352 tests plus clippy.
-- Flutter: 388 tests plus 9 skips and analysis, including custom User-Agent validation/persistence and request headers, native-TV OK-to-edit IME behavior, metadata save success/error wiring, bounded first-frame/startup timeout, single-flight retry, non-blocking preferences, Tizen UI-thread/Skia/CI diagnostics, lazy/null-safe CKMC and verified-write configuration, TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
+- Flutter: 401 tests plus 9 skips and analysis, including real loopback web-settings authentication/validation/masking/rollback/body-limit tests, legacy deletion, custom User-Agent validation/persistence and request headers, native-TV OK-to-edit IME behavior, metadata save success/error wiring, bounded first-frame/startup timeout, single-flight retry, non-blocking preferences, Tizen UI-thread/Skia/CI diagnostics, lazy/null-safe CKMC and verified-write configuration, TV audio preference, launcher, controls, fake native stream opening, queue transition and platform configuration tests.
 - Both isolated TV dependency profiles and both SDK analyzers pass.
-- The Tizen 6.0/GCC 9.2 and Tizen 10.0/GCC 14.2 engines were also built independently from CI. `readelf` confirmed ELF32/ARM, soft-float ABI and the expected SONAME, with no dynamic `libstdc++` dependency in either engine.
-- For v2.3, the TV workflow builds the release application sources with the current package verifier. All three downloaded Tizen 6.0 TPK, Tizen 10.0 TPK and webOS IPK artifacts must pass `tools/verify_tv_package.sh` again before they are uploaded to the release.
+- The Tizen 6.0/GCC 9.2, Tizen 7.0/GCC 9.2 and Tizen 10.0/GCC 14.2 engines are built independently from CI. `readelf` checks ELF32/ARM, soft-float ABI and the expected SONAME, with no dynamic `libstdc++` dependency in any engine.
+- For v2.4, the TV workflow builds the release application sources with the current package verifier. All four downloaded Tizen 6.0/7.0/10.0 TPK and webOS IPK artifacts must pass `tools/verify_tv_package.sh` again before they are uploaded to the release; the platform-thread diagnostic Tizen variants undergo the same native checks.
 - For the 2026-12-14 custom User-Agent release at `1d28660`, Android CI `49351763637`, Windows CI `49351859876`, Linux CI `49351867440`, iOS CI `49351873131`, separate TV CI `49351770562` and platform TV CI `49351779440` passed. Android APKs match persistent certificate/version codes/archive integrity; Tizen packages pass independent engine/all-native-library ARM-softfp/Skia/build-label/CKMC checks. The local macOS flow recreated and three-way-tested the lipo shim, generated mpv headers, archived/exported, Developer ID signed, notarized (`b1d4ebb4-8e09-4d2f-9724-7bc31faa3e7e`, Accepted), stapled and smoke-tested. macOS SHA-256 `751da2e86cb3af9bba3ba6d9626312a5d41d6f01f3b8fdbabaa63f7a5d1010a5`. All 13 consolidated v2.3 assets and every fresh download match the verified artifacts; extracted macOS strict codesign/Gatekeeper and release-note checks pass. Live custom-header/reset confirmation remains pending.
 - Real Samsung/LG TV installation, cold launch, codec behavior, NNTP credentials, playback and remote behavior still require physical-device verification. Package/ABI verification does not establish on-device startup, playback or hardware codec support.

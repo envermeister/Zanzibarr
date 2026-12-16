@@ -1802,6 +1802,42 @@ abstract class AppLocalizations {
   /// **'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.'**
   String get settingsIndexerProxyHint;
 
+  /// No description provided for @settingsWebSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings from web (phone / PC)'**
+  String get settingsWebSectionTitle;
+
+  /// No description provided for @settingsWebSectionSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start the server only when needed, then open this address in a browser on the same trusted network to edit provider, indexer, subtitle, metadata and HTTP settings without using the TV keyboard. The server stays off until you start it from Settings.'**
+  String get settingsWebSectionSubtitle;
+
+  /// No description provided for @settingsWebHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This address contains its own 130-bit access token and changes only when secure storage is cleared. The connection uses unencrypted HTTP: use it only on a trusted local network, and stop the server when finished.'**
+  String get settingsWebHint;
+
+  /// No description provided for @settingsWebUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The web settings server is not running on this device.'**
+  String get settingsWebUnavailable;
+
+  /// No description provided for @settingsWebRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Start server'**
+  String get settingsWebRetry;
+
+  /// No description provided for @settingsWebStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop server'**
+  String get settingsWebStop;
+
   /// No description provided for @settingsHttpSectionTitle.
   ///
   /// In en, this message translates to:

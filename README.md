@@ -13,7 +13,7 @@
   <a href="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml"><img src="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml/badge.svg" alt="Android build"></a>
   <a href="https://github.com/envermeister/zanzibarr/releases/latest"><img src="https://img.shields.io/github/v/release/envermeister/zanzibarr?label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20Android%20TV%20%C2%B7%20iOS%20%C2%B7%20Tizen%20%C2%B7%20webOS-blue" alt="platforms">
-  <img src="https://img.shields.io/badge/tests-352%20Rust%20%2B%20388%20Flutter-brightgreen" alt="tests">
+  <img src="https://img.shields.io/badge/tests-352%20Rust%20%2B%20401%20Flutter-brightgreen" alt="tests">
   <a href="https://buymeacoffee.com/envermeister"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%20Zanzibarr-FFDD00?logo=buy-me-a-coffee&logoColor=black" alt="Support on Buy Me a Coffee"></a>
   <a href="https://ko-fi.com/envermeister"><img src="https://img.shields.io/badge/Ko--fi-support%20Zanzibarr-F16061?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -46,17 +46,14 @@ Zanzibarr turns Usenet into your personal streaming library. Point it at any `.n
   <p align="center"><img src="docs/screenshots/home_light.png" alt="Home — light" width="720"></p>
 </details>
 
-## New in v2.3
+## New in v2.4
 
-- **TMDB + OMDb metadata in search** — release names resolve to cached poster thumbnails, ratings, genres, runtime and a details sheet with optional IMDb/Metascore/director/cast enrichment. Add your own TMDB key in Settings; OMDb is optional, secrets stay in the OS keychain and playback never waits for metadata.
-- **TMDB catalog + local tracking library** — browse localized movie/series shelves, inspect cast and season details, track titles and mark movies or individual episodes watched. Indexer searches always use the original English title (`Title Year` or `Title SxxExx`) while the catalog stays localized.
-- **In-app trailers on desktop** — yt-dlp + ffmpeg cache one 720–1080p-preferred file for repeat playback. Mobile and native TV profiles retain the external-browser fallback without requiring media_kit.
-- **Linux H/W video** — the vendored media_kit_video isolated-EGL fix keeps Impeller enabled and avoids the Flutter 3.38+ silent software-rendering fallback. Linux still uses system libmpv.
-- **NVIDIA Shield compatibility + D-pad repair** — a Shield-only Impeller fallback addresses the upstream black-video/ImageReader path; Tune opens settings directly, slider focus traps are removed and software-decoding choices survive inactive DV resets.
-- **StreamNZB NZB grab fix** — quick-xml `GeneralRef` events no longer drop `&amp;` separators and merge `apikey`, `id` and `t=get` into one malformed parameter. Existing non-empty credentials, sealed IDs and signatures are preserved; only missing/empty keys are completed, with one same-origin retry after 401 and a guarded missing-`t` recovery.
-- **Custom HTTP User-Agent** — set an optional identity in **Settings → HTTP requests** for indexers, Easynews, TMDB/OMDb metadata, catalogs, posters and update checks/downloads. Blank restores the previous behavior; visible-ASCII values up to 200 characters are accepted, while OpenSubtitles keeps its required `Zanzibarr v2.3` identifier and NNTP is unchanged.
+- **Optional web settings editor** — start a token-gated LAN editor only when needed from **Settings → Settings from web**, then use a phone or PC instead of the TV keyboard. Manage NNTP/indexer profiles and the active streaming account, TMDB/OMDb, OpenSubtitles, theme/language and the custom HTTP User-Agent. Secrets are masked on reads, writes are validated and rolled back on storage failures, and the server can be stopped at any time. The transport is HTTP, so use it only on a trusted local network.
+- **Samsung Tizen 7.0 package** — a dedicated ARM softfp/GCC 9.2 build joins the existing Tizen 6.0 and Tizen 10/2026 packages, with separate-thread production defaults and platform-thread diagnostic variants.
+- **Legacy account deletion repaired** — deleting the last migrated NNTP or indexer profile now stays deleted instead of silently recreating the legacy account on the next read.
+- **Everything from v2.3** — TMDB/OMDb metadata and catalog tracking, trailers, Linux H/W rendering, Shield compatibility, StreamNZB repair, native TV startup/settings fixes and the custom HTTP User-Agent remain included. OpenSubtitles now identifies as `Zanzibarr v2.4` as required.
 
-Read the [full v2.3 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.3).
+Read the [full v2.4 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.4).
 
 ## Why Zanzibarr is different
 
@@ -105,10 +102,10 @@ Search OpenSubtitles from the player by release name and moviehash, filter by la
 14 fully localized interfaces: English, Türkçe, Español, Deutsch, Français, Português, Italiano, Русский, 中文, 日本語, 한국어, हिन्दी, العربية and فارسی — with proper RTL layout. Dark and light themes, of course.
 
 **Built for the couch and the desk**
-Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.3 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
+Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.4 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
 
 **Your credentials stay yours**
-Your Usenet, indexer and OpenSubtitles logins live exclusively in the operating system's secure keychain — never in files, never in logs, never on a server. Save multiple NNTP accounts and make one active for streaming, or keep several indexers enabled for search. Zanzibarr is fully on-device: no Zanzibarr accounts, no telemetry, no cloud.
+Your Usenet, indexer and OpenSubtitles logins live exclusively in the operating system's secure keychain at rest — never in plaintext files or logs. Save multiple NNTP accounts and make one active for streaming, or keep several indexers enabled for search. The optional web editor returns only masked secrets and starts only on demand; because its LAN transport is HTTP, use it only on a trusted network and stop it when finished. Zanzibarr has no accounts, telemetry or cloud service.
 
 ## How it works
 
@@ -131,7 +128,7 @@ Everything heavy — parsing, decoding, archive surgery, NNTP networking — is 
 
 ## Getting started
 
-1. Grab the latest build for your platform from [Releases](https://github.com/envermeister/zanzibarr/releases/latest) (Windows `.zip`, signed/notarized macOS `.zip`, Linux `.tar.gz`, Android `.apk` — pick `arm64-v8a` for most phones and TV boxes; unsigned iOS `.ipa` for sideloading). TV previews: [Samsung Tizen 6.0](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-6.0-arm.tpk), [Samsung Tizen 10 / 2026](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-10.0-arm.tpk) and [LG webOS 26](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-webos26-arm.ipk). The TPKs use a test signing profile and the IPK is a test-development package; physical Samsung/LG validation is still pending.
+1. Grab the latest build for your platform from [Releases](https://github.com/envermeister/zanzibarr/releases/latest) (Windows `.zip`, signed/notarized macOS `.zip`, Linux `.tar.gz`, Android `.apk` — pick `arm64-v8a` for most phones and TV boxes; unsigned iOS `.ipa` for sideloading). TV previews: [Samsung Tizen 6.0](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-6.0-arm.tpk), [Samsung Tizen 7.0](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-7.0-arm.tpk), [Samsung Tizen 10 / 2026](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-10.0-arm.tpk) and [LG webOS 26](https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-webos26-arm.ipk). The TPKs use a test signing profile and the IPK is a test-development package; physical Samsung/LG validation is still pending.
 2. Open the settings gear and save your Usenet provider's NNTP host, port, username and password. Add named backup accounts if you like; the saved account becomes active and secrets stay in the OS keychain.
 3. Optionally enable Newznab/Prowlarr/NZBHydra2 search profiles and configure an OpenSubtitles consumer API key. Add TMDB/OMDb keys under **Metadata** to enable search-card details, the catalog and local tracking library.
 4. Drop in any `.nzb` or tap a search result and press play. Multi-episode posts can continue automatically through the play queue.
@@ -162,7 +159,7 @@ CI produces the Windows `.zip`, Linux `.tar.gz`, Android `.apk` and iOS (unsigne
 
 Android release signing, CI verification and the one-time migration from legacy debug-signed installations are documented in [`docs/BUILDING.android.md`](docs/BUILDING.android.md). The universal APK is still produced, but APK architecture selection does not bypass Android's certificate-continuity rule.
 
-Samsung Tizen 6.0/10.0 and LG webOS 26 build instructions, native player limitations and package verification are documented in [`docs/BUILDING.tv.md`](docs/BUILDING.tv.md). The three TV packages have passed CI and independent ABI/package checks; physical Samsung/LG device validation is still pending.
+Samsung Tizen 6.0/7.0/10.0 and LG webOS 26 build instructions, native player limitations and package verification are documented in [`docs/BUILDING.tv.md`](docs/BUILDING.tv.md). The TV packages pass CI and independent ABI/package checks; physical Samsung/LG device validation is still pending.
 
 The **Linux** build links against the system libmpv — install the runtime first (`sudo apt install libmpv2` on Ubuntu/Debian; DV tone-mapping needs a libplacebo-enabled build, which Ubuntu 24.04 ships). Detailed notes: [`docs/BUILDING.linux.md`](docs/BUILDING.linux.md).
 
@@ -195,7 +192,7 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Audio-language preference — remembered and applied across queue episodes
 - [x] Runtime HDR10+ detection — passive HEVC ST 2094-40 scan without extra fetches
 - [x] Signed, notarized & stapled macOS Apple Silicon distribution
-- [x] Samsung Tizen TV (6.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.3; physical-device validation pending
+- [x] Samsung Tizen TV (6.0, 7.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.4; physical-device validation pending
 - [x] Low-memory Android TV playback — smaller bounded caches/prefetch, two-connection profile and app-wide playback defaults
 - [x] Android TV text fields — D-pad focus without an unsolicited keyboard, OK to edit
 - [x] RAR QuickOpen/SERVICE tail compatibility + Android fontconfig subtitle fallback
@@ -207,6 +204,8 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Linux isolated-EGL H/W video — Impeller-compatible media_kit rendering without the silent S/W fallback
 - [x] NVIDIA Shield compatibility — scoped black-video fallback, direct tuning and D-pad slider exits (physical confirmation pending)
 - [x] StreamNZB/Newznab grab repair — same-origin API-key renewal for sealed download links
+- [x] Optional token-gated web settings editor — phone/PC profile editing with masked secrets and storage rollback
+- [x] Legacy single-account migration — deleting the final migrated profile now stays deleted
 - [ ] iOS TestFlight distribution
 - [ ] Android TV Play Store listing
 - [ ] Sleep timer

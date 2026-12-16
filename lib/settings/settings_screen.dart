@@ -10,6 +10,7 @@ import 'indexer_settings.dart';
 import 'opensubtitles_settings.dart';
 import 'provider_settings.dart';
 import 'ui_preferences.dart';
+import 'web_settings_server.dart';
 
 /// FRB `newznabCheckCaps` imzası; testlerde sahte enjekte edilebilir.
 typedef NewznabCapsFn =
@@ -1126,6 +1127,87 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  Future<void> _startWebServer() async {
+    await WebSettingsServer.shared.start();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _stopWebServer() async {
+    await WebSettingsServer.shared.stop();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Widget _buildWebSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final foreground = Theme.of(context).colorScheme.onSurface;
+    final url = WebSettingsServer.shared.activeUrl;
+    final error = WebSettingsServer.shared.activeError;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 30),
+        Text(
+          l10n.settingsWebSectionTitle,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.35,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          l10n.settingsWebSectionSubtitle,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: foreground.withValues(alpha: 0.45),
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 24),
+        _SettingsCard(
+          children: [
+            SelectableText(
+              url ?? l10n.settingsWebUnavailable,
+              style: TextStyle(color: foreground, fontSize: 15),
+            ),
+            if (url != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                l10n.settingsWebHint,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: foreground.withValues(alpha: 0.45),
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _stopWebServer,
+                child: Text(l10n.settingsWebStop),
+              ),
+            ],
+            if (url == null && (error ?? '').isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SelectableText(
+                error!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                  height: 1.4,
+                ),
+              ),
+            ],
+            if (url == null) ...[
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _startWebServer,
+                child: Text(l10n.settingsWebRetry),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
   /// Ayarlar ekranındaki metadata bölümü: TMDB ve OMDb API anahtarları +
   /// açma/kapama anahtarı. Anahtarlar yalnızca OS secure storage'da tutulur;
   /// hiçbir yere yazılmaz/loglanmaz (AGENTS.md §4.1).
@@ -1579,6 +1661,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                         const SizedBox(height: 14),
                       ],
+                      _buildWebSection(context),
                       if (widget.uiPreferences case final prefs?) ...[
                         _buildPlaybackSection(context, prefs),
                         const SizedBox(height: 14),

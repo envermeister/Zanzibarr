@@ -4,8 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 API="${1:-6.0}"
-if [[ "$API" != "6.0" && "$API" != "10.0" ]]; then
-  echo "usage: build_tizen.sh [6.0|10.0]" >&2
+if [[ "$API" != "6.0" && "$API" != "7.0" && "$API" != "10.0" ]]; then
+  echo "usage: build_tizen.sh [6.0|7.0|10.0]" >&2
   exit 2
 fi
 if [[ -n "${FLUTTER_TIZEN_HOME:-}" ]]; then
@@ -17,13 +17,22 @@ command -v flutter-tizen >/dev/null || {
 }
 : "${TIZEN_SDK:?Set TIZEN_SDK to the installed Tizen SDK root}"
 
-if [[ "$API" == "6.0" ]]; then
-  GCC_VERSION="${TIZEN_GCC_VERSION:-9.2}"
-  DEFAULT_SYSROOT="$TIZEN_SDK/platforms/tizen-6.0/iot-headed/rootstraps/iot-headed-6.0-device.core"
-else
-  GCC_VERSION="${TIZEN_GCC_VERSION:-14.2}"
-  DEFAULT_SYSROOT="$TIZEN_SDK/platforms/tizen-10.0/tizen/rootstraps/tizen-10.0-device.core"
-fi
+case "$API" in
+  6.0)
+    GCC_VERSION="${TIZEN_GCC_VERSION:-9.2}"
+    DEFAULT_SYSROOT="$TIZEN_SDK/platforms/tizen-6.0/iot-headed/rootstraps/iot-headed-6.0-device.core"
+    ;;
+  7.0)
+    # Tizen 7.0 has no public TV rootstrap: the SDK ships only the IOT-headed
+    # 7.0 device core, and that line stays on the GCC 9.2 toolchain.
+    GCC_VERSION="${TIZEN_GCC_VERSION:-9.2}"
+    DEFAULT_SYSROOT="$TIZEN_SDK/platforms/tizen-7.0/iot-headed/rootstraps/iot-headed-7.0-device.core"
+    ;;
+  *)
+    GCC_VERSION="${TIZEN_GCC_VERSION:-14.2}"
+    DEFAULT_SYSROOT="$TIZEN_SDK/platforms/tizen-10.0/tizen/rootstraps/tizen-10.0-device.core"
+    ;;
+esac
 TOOLCHAIN="${TIZEN_TOOLCHAIN:-$TIZEN_SDK/tools/arm-linux-gnueabi-gcc-$GCC_VERSION}"
 SYSROOT="${TIZEN_SYSROOT:-$DEFAULT_SYSROOT}"
 TRIPLE=arm-linux-gnueabi
@@ -120,7 +129,9 @@ ENGINE="$WORK/rust/target/$RUST_TARGET/release/librust_lib_zanzibarr.so"
 test -f "$ENGINE"
 mkdir -p "$WORK/tizen/lib"
 cp "$ENGINE" "$WORK/tizen/lib/"
-if [[ "$API" == "10.0" ]]; then
+if [[ "$API" == "7.0" ]]; then
+  cp "$WORK/tizen/tizen-manifest-7.0.xml" "$WORK/tizen/tizen-manifest.xml"
+elif [[ "$API" == "10.0" ]]; then
   cp "$WORK/tizen/tizen-manifest-10.0.xml" "$WORK/tizen/tizen-manifest.xml"
 fi
 

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Zanzibarr — Stream anything from Usenet</title>
-<meta name="description" content="Zanzibarr v2.3 streams NZB content without downloading — TMDB/OMDb metadata, a local tracking catalog, desktop, Android, Samsung Tizen TV and LG webOS. Free and open source.">
+<meta name="description" content="Zanzibarr v2.4 streams NZB content without downloading — optional phone/PC settings, Tizen 6/7/10, TMDB catalog, desktop, Android and LG webOS. Free and open source.">
 <meta property="og:title" content="Zanzibarr">
 <meta property="og:description" content="Stream anything from Usenet. Own nothing. Wait for nothing.">
 <meta property="og:image" content="screenshots/home_dark.png">
@@ -328,15 +328,13 @@
 
   <section class="wrap">
     <p class="kicker">What's new</p>
-    <h2>{{ version }} — TMDB catalog, metadata and compatibility</h2>
+    <h2>{{ version }} — web settings and Tizen 7</h2>
     <ul class="road">
-      <li class="done"><b>TMDB + OMDb metadata</b> — cached posters, ratings, genres, runtime and detail sheets in search, with keychain-backed user API keys and no playback dependency</li>
-      <li class="done"><b>TMDB catalog + local tracking</b> — localized shelves, cast/season details, watched movies and episodes, plus original-English-title indexer searches</li>
-      <li class="done"><b>Trailer support</b> — desktop caches 720–1080p-preferred trailers for in-app playback through yt-dlp + ffmpeg; mobile and native TV keep browser fallback</li>
-      <li class="done"><b>Linux H/W rendering</b> — isolated-EGL media_kit video avoids the silent CPU-upload fallback while keeping Impeller enabled</li>
-      <li class="done"><b>Shield + D-pad compatibility</b> — a scoped NVIDIA Shield black-video workaround, direct tuning access, visible decoding recovery and slider focus exits</li>
-      <li class="done"><b>StreamNZB NZB grabs repaired</b> — quick-xml entities no longer merge `apikey`, `id` and `t=get`; sealed links and signatures stay intact with same-origin recovery</li>
-      <li class="done"><b>Custom HTTP User-Agent</b> — set an optional visible-ASCII identity for indexers, Easynews, metadata, posters and updates; blank restores defaults and OpenSubtitles keeps its required identifier</li>
+      <li class="done"><b>Optional phone/PC settings editor</b> — explicitly start a token-gated LAN server to edit NNTP/indexer profiles, the active account, metadata, subtitles, interface and custom User-Agent without the TV keyboard</li>
+      <li class="done"><b>Validated, reversible writes</b> — masked secrets, bounded JSON requests, Host/Origin checks and snapshot rollback on storage failures; stop the server when finished and use only a trusted HTTP LAN</li>
+      <li class="done"><b>Samsung Tizen 7.0</b> — a dedicated GCC 9.2 / ARM softfp package joins Tizen 6.0 and Tizen 10/2026, with separate-thread production and platform-thread diagnostic variants</li>
+      <li class="done"><b>Legacy deletion fix</b> — removing the final migrated NNTP or indexer profile no longer resurrects the old single-account credentials</li>
+      <li class="done"><b>All v2.3 features retained</b> — TMDB catalog/metadata, trailers, Linux H/W rendering, Shield and StreamNZB fixes, native-TV startup/settings repairs and the custom HTTP User-Agent</li>
     </ul>
     <p class="section-sub"><a :href="repoUrl + '/releases/latest'" target="_blank" rel="noopener">Full release notes on GitHub →</a></p>
   </section>
@@ -395,7 +393,7 @@ const icon = (path) => `<svg viewBox="0 0 24 24">${path}</svg>`;
 createApp({
   data() {
     return {
-      version: 'v2.3',
+      version: 'v2.4',
       repoUrl: 'https://github.com/envermeister/zanzibarr',
       features: [
         {
@@ -432,6 +430,11 @@ createApp({
           title: 'Multiple accounts, zero lock-in',
           body: 'Keep named NNTP profiles and choose the active streaming account. Enable several indexers at once; existing single-account settings migrate automatically and secrets stay in the OS keychain.',
           icon: icon('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="10" r="2"/><path d="M3 20c0-4 2-6 6-6s6 2 6 6M15 15c3 0 5 2 5 5"/>'),
+        },
+        {
+          title: 'Settings without the TV keyboard',
+          body: 'Explicitly start a token-gated web editor on your trusted LAN to manage accounts, indexers, metadata, subtitles and HTTP settings from a phone or PC. Secrets stay masked and writes roll back on storage failure.',
+          icon: icon('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 10l2 2 4-4"/>'),
         },
         {
           title: 'Seek like it\'s a local file',
@@ -485,7 +488,7 @@ createApp({
         },
         {
           title: 'Your credentials stay yours',
-          body: 'Usenet login lives only in the OS keychain — never in files, logs or servers. Fully on-device: no telemetry, no cloud.',
+          body: 'Usenet logins live only in the OS keychain at rest — never in plaintext files or logs. The optional web editor returns masked secrets and starts only on demand; its HTTP transport is for trusted LANs only. No telemetry, no cloud.',
           icon: icon('<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
         },
       ],
@@ -530,9 +533,16 @@ createApp({
         },
         {
           name: 'Samsung Tizen TV',
-          meta: 'Tizen 6.0+ (2021 onward), ARM softfp. Test-signed preview; physical-device validation pending.',
+          meta: 'Tizen 6.0 / GCC 9.2, ARM softfp. Test-signed preview; physical-device validation pending.',
           label: 'zanzibarr-tizen-6.0-arm.tpk',
           url: 'https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-6.0-arm.tpk',
+          icon: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M8 21h8"/></svg>',
+        },
+        {
+          name: 'Samsung Tizen TV (7.0)',
+          meta: 'Dedicated Tizen 7.0 / GCC 9.2 build, ARM softfp. Test-signed preview; physical-device validation pending.',
+          label: 'zanzibarr-tizen-7.0-arm.tpk',
+          url: 'https://github.com/envermeister/zanzibarr/releases/latest/download/zanzibarr-tizen-7.0-arm.tpk',
           icon: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M8 21h8"/></svg>',
         },
         {
@@ -594,7 +604,9 @@ createApp({
         { text: 'Multiple NNTP accounts + audio-language preference', done: true },
         { text: 'Runtime HDR10+ detection — passive HEVC ST 2094-40 scan', done: true },
         { text: 'macOS — Developer ID signed, notarized & stapled', done: true },
-        { text: 'Samsung Tizen TV + LG webOS 26 — native test-signed/test-development packages in v2.3; physical-device testing next', done: true },
+        { text: 'Samsung Tizen TV (6/7/10) + LG webOS 26 — native test-signed/test-development packages in v2.4; physical-device testing next', done: true },
+        { text: 'Optional token-gated phone/PC settings editor with masked secrets and rollback', done: true },
+        { text: 'Legacy single-account migration — final-profile deletion no longer resurrects credentials', done: true },
         { text: 'Low-memory Android TV playback + bounded lazy prefetch', done: true },
         { text: 'App-wide playback defaults + OK-to-edit Android TV text fields', done: true },
         { text: 'RAR QuickOpen/SERVICE compatibility + Android fontconfig fallback', done: true },
