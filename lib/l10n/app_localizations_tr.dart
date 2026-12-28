@@ -988,6 +988,60 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settingsWebStop => 'Sunucuyu durdur';
 
   @override
+  String get settingsWebQrDescription =>
+      'Zanzibarr web ayarlarını açan QR kodu';
+
+  @override
+  String get settingsWebQrLoopbackWarning =>
+      'Kullanılabilir yerel ağ adresi bulunamadı; telefon bu ayar sayfasını QR koduyla açamaz.';
+
+  @override
+  String get externalPlayerPreferenceLabel => 'Harici oynatıcı';
+
+  @override
+  String get externalPlayerInternal => 'Dahili oynatıcı';
+
+  @override
+  String externalPlayerUnavailable(String package) {
+    return '$package (kullanılamıyor)';
+  }
+
+  @override
+  String get externalPlayerActive =>
+      'Harici oynatıcıda oynatılıyor. Zanzibarr akışı seek için açık kalır.';
+
+  @override
+  String get externalPlayerReopen => 'Yeniden aç';
+
+  @override
+  String get savedResultsTitle => 'Kayıtlı arama sonuçları';
+
+  @override
+  String get saveResultTooltip => 'Arama sonucunu kaydet';
+
+  @override
+  String get removeSavedResultTooltip => 'Kayıtlı sonucu kaldır';
+
+  @override
+  String get savedResultsEmpty =>
+      'Henüz kayıtlı sonuç yok. Bir sonucu buraya eklemek için kartındaki yer imi düğmesini kullan.';
+
+  @override
+  String get savedResultsSourceMissing =>
+      'Özgün indexer profili artık yok; bu kayıtlı sonuç açılamaz.';
+
+  @override
+  String get savedResultsProviderMissing =>
+      'Özgün Easynews sağlayıcı profili artık yok; bu kayıtlı sonuç açılamaz.';
+
+  @override
+  String get searchHideRarTitle => 'RAR sonuçlarını gizle';
+
+  @override
+  String get searchHideRarSubtitle =>
+      'Önce küçük NZB belgesi indirilir ve RAR ciltleri içeren yayınlar gizlenir. Doğrudan videolar, 7z ve belirlenemeyen sonuçlar görünür kalır.';
+
+  @override
   String get settingsHttpSectionTitle => 'HTTP istekleri';
 
   @override

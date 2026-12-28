@@ -1,6 +1,7 @@
 package com.zanzibarr.zanzibarr
 
 import android.content.Intent
+import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
@@ -61,25 +62,63 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zanzibarr/external_player")
             .setMethodCallHandler { call, result ->
-                if (call.method != "openExternalPlayer") {
-                    result.notImplemented()
-                    return@setMethodCallHandler
-                }
-                val rawUrl = call.argument<String>("url")
-                val uri = rawUrl?.let { Uri.parse(it) }
-                if (uri == null || uri.scheme != "http" || uri.host != "127.0.0.1") {
-                    result.error("bad_args", "Only loopback video streams are allowed", null)
-                    return@setMethodCallHandler
-                }
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "video/*")
+                when (call.method) {
+                    "listExternalPlayers" -> {
+                        val apps = queryExternalPlayers().map { player ->
+                            mapOf(
+                                "label" to player.loadLabel(packageManager).toString(),
+                                "packageName" to player.activityInfo.packageName,
+                            )
+                        }
+                        result.success(apps)
                     }
-                    startActivity(Intent.createChooser(intent, "Open video with"))
-                    result.success(true)
-                } catch (_: Exception) {
-                    result.error("open_failed", "No external video player is available", null)
+                    "openExternalPlayer" -> {
+                        val rawUrl = call.argument<String>("url")
+                        val uri = rawUrl?.let { Uri.parse(it) }
+                        if (uri == null || uri.scheme != "http" || uri.host != "127.0.0.1") {
+                            result.error("bad_args", "Only loopback video streams are allowed", null)
+                            return@setMethodCallHandler
+                        }
+                        val targetPackage = call.argument<String>("packageName").orEmpty()
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "video/*")
+                            }
+                            if (targetPackage.isNotEmpty()) {
+                                val stillAvailable = queryExternalPlayers().any {
+                                    it.activityInfo.packageName == targetPackage
+                                }
+                                if (!stillAvailable) {
+                                    result.error(
+                                        "player_unavailable",
+                                        "The selected external player is no longer available",
+                                        null,
+                                    )
+                                    return@setMethodCallHandler
+                                }
+                                // A saved preference targets only this verified package;
+                                // arbitrary components are never accepted.
+                                intent.setPackage(targetPackage)
+                                startActivity(intent)
+                            } else {
+                                startActivity(Intent.createChooser(intent, "Open video with"))
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.error("open_failed", "No external video player is available", null)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun queryExternalPlayers(): List<ResolveInfo> {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse("http://127.0.0.1"), "video/*")
+        }
+        return packageManager.queryIntentActivities(intent, 0)
+            .distinctBy { it.activityInfo.packageName }
+            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
     }
 }

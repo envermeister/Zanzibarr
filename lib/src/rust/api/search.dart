@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'easynews.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `download_dir_path`, `fetch_checked_async`, `fetch_checked`, `item_to_dto`, `map_http_error`, `run_indexer_search`, `sanitize_filename`
+// These functions are ignored because they are not marked as `pub`: `checked_response_body`, `download_dir_path`, `fetch_checked_async`, `fetch_checked`, `is_missing_t_error`, `item_to_dto`, `map_http_error`, `renew_indexer_api_key`, `run_indexer_search`, `safe_http_status_error`, `sanitize_filename`, `with_indexer_api_key`, `with_newznab_get_function`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SourceOutcome`
 
 /// Indexer'ın yeteneklerini sorgular (`?t=caps`). Bağlantı ve API anahtarı

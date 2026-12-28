@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Zanzibarr — Stream anything from Usenet</title>
-<meta name="description" content="Zanzibarr v2.4 streams NZB content without downloading — optional phone/PC settings, Tizen 6/7/10, TMDB catalog, desktop, Android and LG webOS. Free and open source.">
+<meta name="description" content="Zanzibarr v2.5 streams NZB content without downloading — persistent Android external player, QR settings, saved results and RAR filtering. Free and open source.">
 <meta property="og:title" content="Zanzibarr">
 <meta property="og:description" content="Stream anything from Usenet. Own nothing. Wait for nothing.">
 <meta property="og:image" content="screenshots/home_dark.png">
@@ -328,13 +328,13 @@
 
   <section class="wrap">
     <p class="kicker">What's new</p>
-    <h2>{{ version }} — web settings and Tizen 7</h2>
+    <h2>{{ version }} — external player, QR settings and a smarter search library</h2>
     <ul class="road">
-      <li class="done"><b>Optional phone/PC settings editor</b> — explicitly start a token-gated LAN server to edit NNTP/indexer profiles, the active account, metadata, subtitles, interface and custom User-Agent without the TV keyboard</li>
-      <li class="done"><b>Validated, reversible writes</b> — masked secrets, bounded JSON requests, Host/Origin checks and snapshot rollback on storage failures; stop the server when finished and use only a trusted HTTP LAN</li>
-      <li class="done"><b>Samsung Tizen 7.0</b> — a dedicated GCC 9.2 / ARM softfp package joins Tizen 6.0 and Tizen 10/2026, with separate-thread production and platform-thread diagnostic variants</li>
-      <li class="done"><b>Legacy deletion fix</b> — removing the final migrated NNTP or indexer profile no longer resurrects the old single-account credentials</li>
-      <li class="done"><b>All v2.3 features retained</b> — TMDB catalog/metadata, trailers, Linux H/W rendering, Shield and StreamNZB fixes, native-TV startup/settings repairs and the custom HTTP User-Agent</li>
+      <li class="done"><b>Persistent Android external player</b> — choose Just Player, VLC or another installed app once. New streams hand off directly before mpv starts, with loopback-only sharing and package revalidation.</li>
+      <li class="done"><b>QR settings pairing</b> — render the token-bearing web-settings address locally as a QR code after starting the server. No external QR service receives the token.</li>
+      <li class="done"><b>Individually saved results</b> — bookmark releases and revisit them in a separate view with source-profile validation and secure-storage persistence.</li>
+      <li class="done"><b>NZB-verified RAR filtering</b> — optionally hide releases containing RAR volumes while keeping direct videos, 7z and unknown formats visible.</li>
+      <li class="done"><b>All v2.4 features retained</b> — opt-in web settings with rollback, Tizen 7.0, legacy deletion repair, TMDB catalog, trailers, Linux H/W rendering, Shield and StreamNZB fixes</li>
     </ul>
     <p class="section-sub"><a :href="repoUrl + '/releases/latest'" target="_blank" rel="noopener">Full release notes on GitHub →</a></p>
   </section>
@@ -393,7 +393,7 @@ const icon = (path) => `<svg viewBox="0 0 24 24">${path}</svg>`;
 createApp({
   data() {
     return {
-      version: 'v2.4',
+      version: 'v2.5',
       repoUrl: 'https://github.com/envermeister/zanzibarr',
       features: [
         {
@@ -435,6 +435,16 @@ createApp({
           title: 'Settings without the TV keyboard',
           body: 'Explicitly start a token-gated web editor on your trusted LAN to manage accounts, indexers, metadata, subtitles and HTTP settings from a phone or PC. Secrets stay masked and writes roll back on storage failure.',
           icon: icon('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 10l2 2 4-4"/>'),
+        },
+        {
+          title: 'Your player, your choice',
+          body: 'Prefer Just Player or VLC on Android? Make it permanent in Settings. New streams hand off directly to the selected package before mpv starts, with only the loopback stream shared.',
+          icon: icon('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 10l2 2 4-4"/>'),
+        },
+        {
+          title: 'A smarter search library',
+          body: 'Bookmark individual releases in secure storage, reopen them later, and optionally hide NZB-verified RAR results while keeping direct videos and 7z releases visible.',
+          icon: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M8 8h10M8 12h10M8 16h6"/>'),
         },
         {
           title: 'Seek like it\'s a local file',
@@ -604,7 +614,11 @@ createApp({
         { text: 'Multiple NNTP accounts + audio-language preference', done: true },
         { text: 'Runtime HDR10+ detection — passive HEVC ST 2094-40 scan', done: true },
         { text: 'macOS — Developer ID signed, notarized & stapled', done: true },
-        { text: 'Samsung Tizen TV (6/7/10) + LG webOS 26 — native test-signed/test-development packages in v2.4; physical-device testing next', done: true },
+        { text: 'Samsung Tizen TV (6/7/10) + LG webOS 26 — native test-signed/test-development packages in v2.5; physical-device testing next', done: true },
+        { text: 'Persistent external player on Android — direct package-targeted loopback handoff', done: true },
+        { text: 'QR settings pairing — locally rendered token-bearing web-settings URL', done: true },
+        { text: 'Individually saved search results — secure-storage records with source-profile validation', done: true },
+        { text: 'NZB-verified RAR filtering — fail-open classification and final tap-time guard', done: true },
         { text: 'Optional token-gated phone/PC settings editor with masked secrets and rollback', done: true },
         { text: 'Legacy single-account migration — final-profile deletion no longer resurrects credentials', done: true },
         { text: 'Low-memory Android TV playback + bounded lazy prefetch', done: true },

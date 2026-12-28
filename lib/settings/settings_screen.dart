@@ -1,7 +1,12 @@
+import 'dart:io' show InternetAddress, Platform;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
+import '../player/external_player.dart';
 import '../player/subtitle_fonts.dart';
 import 'http_user_agent.dart';
 import '../src/rust/api/search.dart';
@@ -9,12 +14,27 @@ import '../tv_focus.dart';
 import 'indexer_settings.dart';
 import 'opensubtitles_settings.dart';
 import 'provider_settings.dart';
+import 'search_preferences.dart';
 import 'ui_preferences.dart';
 import 'web_settings_server.dart';
 
 /// FRB `newznabCheckCaps` imzası; testlerde sahte enjekte edilebilir.
 typedef NewznabCapsFn =
     Future<IndexerCapsDto> Function(IndexerConfigDto config);
+
+/// QR is useful only when another device can reach the settings server. Never
+/// offer a loopback URL that would resolve to the phone itself.
+String? webSettingsQrPayload(String? activeUrl) {
+  if (activeUrl == null) return null;
+  final uri = Uri.tryParse(activeUrl);
+  if (uri == null || uri.host.isEmpty) return null;
+  final host = uri.host.toLowerCase();
+  if (host == 'localhost' ||
+      InternetAddress.tryParse(host)?.isLoopback == true) {
+    return null;
+  }
+  return activeUrl;
+}
 
 /// Sağlayıcı (NNTP) kimlik bilgileri için ayar ekranı.
 ///
@@ -29,6 +49,8 @@ class SettingsScreen extends StatefulWidget {
     this.osStore,
     this.metadataStore,
     this.httpUserAgentStore,
+    this.externalPlayersLoader,
+    this.searchPreferencesStore,
   });
 
   /// Testlerde sahte depo enjekte edebilmek için; null ise gerçek depo kullanılır.
@@ -54,6 +76,13 @@ class SettingsScreen extends StatefulWidget {
   /// Optional custom HTTP User-Agent store; null uses the real store.
   final HttpUserAgentStore? httpUserAgentStore;
 
+  /// Optional Android external-player discovery used by tests. Null queries
+  /// the native package manager through the existing method channel.
+  final ExternalPlayerListLoader? externalPlayersLoader;
+
+  /// Search-specific preferences such as hiding NZB-verified RAR results.
+  final SearchPreferencesStore? searchPreferencesStore;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -72,6 +101,14 @@ class _SettingsScreenState extends State<SettingsScreen>
       widget.httpUserAgentStore ?? HttpUserAgentStore();
   late final NewznabCapsFn _capsFn =
       widget.capsFn ?? (config) => newznabCheckCaps(config: config);
+  late final ExternalPlayerListLoader _externalPlayersLoader =
+      widget.externalPlayersLoader ?? listInstalledExternalPlayers;
+  late final SearchPreferencesStore _searchPreferencesStore =
+      widget.searchPreferencesStore ?? SearchPreferencesStore();
+
+  List<ExternalPlayerApp> _externalPlayers = const [];
+  bool _loadingExternalPlayers = false;
+  bool _hideRarResults = false;
 
   final _formKey = GlobalKey<FormState>();
   final _hostController = TextEditingController();
@@ -216,6 +253,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _savingOpenSubtitles = false;
   bool _obscureOsApiKey = true;
   bool _obscureOsPassword = true;
+
   /// Dil tercihleri (arama diyalogundaki çipler) kaydetmede korunur.
   List<String> _osLanguages = OpenSubtitlesSettings.defaultLanguages;
   Object? _loadError;
@@ -229,6 +267,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     _loadOpenSubtitles();
     _loadMetadata();
     _loadHttpUserAgent();
+    _loadExternalPlayers();
+    _loadSearchPreferences();
   }
 
   @override
@@ -291,8 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _portController.text = (profile?.port ?? 563).toString();
     _usernameController.text = profile?.username ?? '';
     _passwordController.text = profile?.password ?? '';
-    _maxConnectionsController.text =
-        (profile?.maxConnections ?? 10).toString();
+    _maxConnectionsController.text = (profile?.maxConnections ?? 10).toString();
   }
 
   /// Hesap seçici değişince düzenlenecek hesap forma yüklenir; "yeni hesap"
@@ -691,6 +730,27 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  Future<void> _loadExternalPlayers() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (widget.externalPlayersLoader == null && !Platform.isAndroid) return;
+    setState(() => _loadingExternalPlayers = true);
+    try {
+      final apps = await _externalPlayersLoader();
+      if (!mounted) return;
+      setState(() => _externalPlayers = apps);
+    } catch (_) {
+      // Package discovery is optional; internal playback remains available.
+    } finally {
+      if (mounted) setState(() => _loadingExternalPlayers = false);
+    }
+  }
+
+  Future<void> _loadSearchPreferences() async {
+    final value = await _searchPreferencesStore.loadHideRarResults();
+    if (!mounted) return;
+    setState(() => _hideRarResults = value);
+  }
+
   Future<void> _loadHttpUserAgent() async {
     try {
       final value = await _httpUserAgentStore.load();
@@ -754,13 +814,71 @@ class _SettingsScreenState extends State<SettingsScreen>
         Text(
           l10n.playbackSectionSubtitle,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45),
+            color: Theme.of(
+              context,
+            ).colorScheme.onSurface.withValues(alpha: 0.45),
             height: 1.4,
           ),
         ),
         const SizedBox(height: 24),
         _SettingsCard(
           children: [
+            if (defaultTargetPlatform == TargetPlatform.android) ...[
+              DropdownButtonFormField<String>(
+                initialValue: defaults.externalPlayerPackage,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: l10n.externalPlayerPreferenceLabel,
+                  prefixIcon: const Icon(Icons.open_in_new_rounded, size: 19),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: '',
+                    child: Text(l10n.externalPlayerInternal),
+                  ),
+                  for (final app in _externalPlayers)
+                    DropdownMenuItem(
+                      value: app.packageName,
+                      child: Text(app.label),
+                    ),
+                  if (defaults.externalPlayerPackage.isNotEmpty &&
+                      !_externalPlayers.any(
+                        (app) =>
+                            app.packageName == defaults.externalPlayerPackage,
+                      ))
+                    DropdownMenuItem(
+                      value: defaults.externalPlayerPackage,
+                      child: Text(
+                        l10n.externalPlayerUnavailable(
+                          defaults.externalPlayerPackage,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _loadingExternalPlayers
+                    ? null
+                    : (packageName) {
+                        if (packageName != null) {
+                          preferences.setPlaybackDefaults(
+                            preferences.playbackDefaults.copyWith(
+                              externalPlayerPackage: packageName,
+                            ),
+                          );
+                          setState(() {});
+                        }
+                      },
+              ),
+              if (_loadingExternalPlayers)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                  ),
+                ),
+              const SizedBox(height: 12),
+            ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(l10n.playbackLowMemoryTitle),
@@ -811,10 +929,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   value: 'cinema',
                   child: Text(l10n.presetCinema),
                 ),
-                DropdownMenuItem(
-                  value: 'vivid',
-                  child: Text(l10n.presetVivid),
-                ),
+                DropdownMenuItem(value: 'vivid', child: Text(l10n.presetVivid)),
               ],
               onChanged: (value) {
                 if (value != null) {
@@ -841,10 +956,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   value: 'dialogue',
                   child: Text(l10n.presetDialogue),
                 ),
-                DropdownMenuItem(
-                  value: 'night',
-                  child: Text(l10n.presetNight),
-                ),
+                DropdownMenuItem(value: 'night', child: Text(l10n.presetNight)),
               ],
               onChanged: (value) {
                 if (value != null) {
@@ -864,10 +976,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
               items: [
                 for (final font in kSubtitleFonts)
-                  DropdownMenuItem(
-                    value: font.id,
-                    child: Text(font.family),
-                  ),
+                  DropdownMenuItem(value: font.id, child: Text(font.family)),
               ],
               onChanged: (value) {
                 if (value != null) {
@@ -876,6 +985,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                   );
                   setState(() {});
                 }
+              },
+            ),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.searchHideRarTitle),
+              subtitle: Text(l10n.searchHideRarSubtitle),
+              value: _hideRarResults,
+              onChanged: (enabled) async {
+                setState(() => _hideRarResults = enabled);
+                await _searchPreferencesStore.saveHideRarResults(enabled);
               },
             ),
           ],
@@ -1104,9 +1224,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton.icon(
-                  onPressed: _savingOpenSubtitles
-                      ? null
-                      : _saveOpenSubtitles,
+                  onPressed: _savingOpenSubtitles ? null : _saveOpenSubtitles,
                   icon: _savingOpenSubtitles
                       ? const SizedBox.square(
                           dimension: 16,
@@ -1179,6 +1297,28 @@ class _SettingsScreenState extends State<SettingsScreen>
                   height: 1.4,
                 ),
               ),
+              const SizedBox(height: 12),
+              if (webSettingsQrPayload(url) == null)
+                Text(
+                  l10n.settingsWebQrLoopbackWarning,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                    height: 1.4,
+                  ),
+                )
+              else
+                Center(
+                  child: Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(12),
+                    child: QrImageView(
+                      data: webSettingsQrPayload(url)!,
+                      size: 240,
+                      backgroundColor: Colors.white,
+                      semanticsLabel: l10n.settingsWebQrDescription,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
               OutlinedButton(
                 onPressed: _stopWebServer,
@@ -1268,9 +1408,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                         : Icons.visibility_off_rounded,
                     size: 18,
                   ),
-                  onPressed: () => setState(
-                    () => _obscureTmdbApiKey = !_obscureTmdbApiKey,
-                  ),
+                  onPressed: () =>
+                      setState(() => _obscureTmdbApiKey = !_obscureTmdbApiKey),
                 ),
               ],
             ),
@@ -1288,7 +1427,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     onFieldSubmitted: (_) => _saveMetadata(),
                     decoration: InputDecoration(
                       labelText: l10n.settingsMetadataOmdbLabel,
-                      prefixIcon: const Icon(Icons.local_movies_rounded, size: 19),
+                      prefixIcon: const Icon(
+                        Icons.local_movies_rounded,
+                        size: 19,
+                      ),
                     ),
                   ),
                 ),
@@ -1304,9 +1446,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                         : Icons.visibility_off_rounded,
                     size: 18,
                   ),
-                  onPressed: () => setState(
-                    () => _obscureOmdbApiKey = !_obscureOmdbApiKey,
-                  ),
+                  onPressed: () =>
+                      setState(() => _obscureOmdbApiKey = !_obscureOmdbApiKey),
                 ),
               ],
             ),
@@ -1361,9 +1502,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     final apiKey = _indexerApiKeyController.text.trim();
     if (baseUrl.isEmpty || apiKey.isEmpty) {
       // Boş URL indexer kapalı demektir; sınanacak bir bağlantı yok.
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.indexerMissingHint)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.indexerMissingHint)));
       return;
     }
     setState(() => _testingIndexer = true);
@@ -1384,9 +1525,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.indexerTestFailed('$error'))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.indexerTestFailed('$error'))));
     } finally {
       if (mounted) setState(() => _testingIndexer = false);
     }
@@ -1433,8 +1574,8 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   String? _required(String? value, String fieldName) =>
       value == null || value.trim().isEmpty
-          ? AppLocalizations.of(context).validationRequired(fieldName)
-          : null;
+      ? AppLocalizations.of(context).validationRequired(fieldName)
+      : null;
 
   String? _validateHost(String? value) {
     final l10n = AppLocalizations.of(context);
@@ -1578,10 +1719,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                           l10n.appSectionSubtitle,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurface
-                                    .withValues(alpha: 0.45),
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurface.withValues(alpha: 0.45),
                                 height: 1.4,
                               ),
                         ),
@@ -1697,8 +1837,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   // ilk kontrolden başlar.
                                   autofocus: widget.uiPreferences == null,
                                   initialValue:
-                                      _editingProviderId ??
-                                      _newAccountSentinel,
+                                      _editingProviderId ?? _newAccountSentinel,
                                   decoration: InputDecoration(
                                     labelText: l10n.settingsAccountLabel,
                                     prefixIcon: const Icon(
@@ -1707,8 +1846,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                     ),
                                   ),
                                   items: [
-                                    for (final profile
-                                        in _providerProfiles)
+                                    for (final profile in _providerProfiles)
                                       DropdownMenuItem(
                                         value: profile.id,
                                         child: Text(profile.displayName),
@@ -1743,11 +1881,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                             l10n.settingsAccountSaveHint,
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurface.withValues(
-                                    alpha: 0.45,
-                                  ),
+                                  color: Theme.of(context).colorScheme.onSurface
+                                      .withValues(alpha: 0.45),
                                   height: 1.4,
                                 ),
                           ),
@@ -1776,7 +1911,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                             decoration: InputDecoration(
                               labelText: l10n.serverAddressLabel,
                               hintText: 'news.example.com',
-                              prefixIcon: const Icon(Icons.dns_rounded, size: 19),
+                              prefixIcon: const Icon(
+                                Icons.dns_rounded,
+                                size: 19,
+                              ),
                             ),
                             textInputAction: TextInputAction.next,
                             keyboardType: TextInputType.url,
@@ -1943,9 +2081,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                               in _indexerProfiles)
                                             DropdownMenuItem(
                                               value: profile.id,
-                                              child: Text(
-                                                profile.displayName,
-                                              ),
+                                              child: Text(profile.displayName),
                                             ),
                                           DropdownMenuItem(
                                             value: _newAccountSentinel,
@@ -1997,9 +2133,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   title: Text(l10n.settingsIndexerJoinLabel),
                                   subtitle: Text(
                                     l10n.settingsIndexerJoinHint,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
+                                    style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(height: 1.3),
                                   ),
                                   value: _indexerJoinSearches,
@@ -2042,8 +2176,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                         obscureText: _obscureApiKey,
                                         enableSuggestions: false,
                                         autocorrect: false,
-                                        onFieldSubmitted: (_) =>
-                                            _saveIndexer(),
+                                        onFieldSubmitted: (_) => _saveIndexer(),
                                         validator: _validateIndexerApiKey,
                                         decoration: InputDecoration(
                                           labelText: l10n.indexerApiKeyLabel,
@@ -2067,8 +2200,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                         size: 18,
                                       ),
                                       onPressed: () => setState(
-                                        () =>
-                                            _obscureApiKey = !_obscureApiKey,
+                                        () => _obscureApiKey = !_obscureApiKey,
                                       ),
                                     ),
                                   ],
@@ -2096,9 +2228,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 Expanded(
                                   child: Text(
                                     l10n.settingsIndexerProxyHint,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
+                                    style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
                                           color: Theme.of(
                                             context,
@@ -2119,8 +2249,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   OutlinedButton.icon(
-                                    onPressed:
-                                        _testingIndexer ? null : _testIndexer,
+                                    onPressed: _testingIndexer
+                                        ? null
+                                        : _testIndexer,
                                     icon: _testingIndexer
                                         ? const SizedBox.square(
                                             dimension: 16,
@@ -2136,8 +2267,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   ),
                                   const SizedBox(height: 8),
                                   FilledButton.icon(
-                                    onPressed:
-                                        _savingIndexer ? null : _saveIndexer,
+                                    onPressed: _savingIndexer
+                                        ? null
+                                        : _saveIndexer,
                                     icon: _savingIndexer
                                         ? const SizedBox.square(
                                             dimension: 16,
@@ -2145,7 +2277,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                                               strokeWidth: 1.8,
                                             ),
                                           )
-                                        : const Icon(Icons.check_rounded, size: 18),
+                                        : const Icon(
+                                            Icons.check_rounded,
+                                            size: 18,
+                                          ),
                                     label: Text(
                                       _savingIndexer
                                           ? l10n.savingLabel

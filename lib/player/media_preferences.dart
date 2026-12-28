@@ -220,6 +220,7 @@ class PlaybackDefaults {
     this.videoPreset = 'auto',
     this.audioPreset = 'auto',
     this.subtitleFont = kDefaultSubtitleFontId,
+    this.externalPlayerPackage = '',
   });
 
   final bool lowMemory;
@@ -228,18 +229,25 @@ class PlaybackDefaults {
   final String audioPreset;
   final String subtitleFont;
 
+  /// Android package name of the preferred external video player. Empty keeps
+  /// the internal mpv player. This is app-wide and never copied to per-NZB
+  /// [MediaPreferences].
+  final String externalPlayerPackage;
+
   PlaybackDefaults copyWith({
     bool? lowMemory,
     int? seekStepSeconds,
     String? videoPreset,
     String? audioPreset,
     String? subtitleFont,
+    String? externalPlayerPackage,
   }) => PlaybackDefaults(
     lowMemory: lowMemory ?? this.lowMemory,
     seekStepSeconds: seekStepSeconds ?? this.seekStepSeconds,
     videoPreset: videoPreset ?? this.videoPreset,
     audioPreset: audioPreset ?? this.audioPreset,
     subtitleFont: subtitleFont ?? this.subtitleFont,
+    externalPlayerPackage: externalPlayerPackage ?? this.externalPlayerPackage,
   );
 
   MediaPreferences toMediaPreferences() => MediaPreferences(
@@ -255,6 +263,7 @@ class PlaybackDefaults {
     'videoPreset': videoPreset,
     'audioPreset': audioPreset,
     'subtitleFont': subtitleFont,
+    'externalPlayerPackage': externalPlayerPackage,
   };
 
   factory PlaybackDefaults.fromJson(Object? json) {
@@ -279,6 +288,9 @@ class PlaybackDefaults {
       videoPreset: preferences.videoPreset,
       audioPreset: preferences.audioPreset,
       subtitleFont: preferences.subtitleFont,
+      externalPlayerPackage: json['externalPlayerPackage'] is String
+          ? json['externalPlayerPackage'] as String
+          : '',
     );
   }
 
@@ -289,7 +301,8 @@ class PlaybackDefaults {
       seekStepSeconds == other.seekStepSeconds &&
       videoPreset == other.videoPreset &&
       audioPreset == other.audioPreset &&
-      subtitleFont == other.subtitleFont;
+      subtitleFont == other.subtitleFont &&
+      externalPlayerPackage == other.externalPlayerPackage;
 
   @override
   int get hashCode => Object.hash(
@@ -298,6 +311,7 @@ class PlaybackDefaults {
     videoPreset,
     audioPreset,
     subtitleFont,
+    externalPlayerPackage,
   );
 }
 

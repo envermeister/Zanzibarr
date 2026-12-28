@@ -455,6 +455,26 @@
   "settingsWebUnavailable": "The web settings server is not running on this device.",
   "settingsWebRetry": "Start server",
   "settingsWebStop": "Stop server",
+  "settingsWebQrDescription": "QR code that opens Zanzibarr web settings",
+  "settingsWebQrLoopbackWarning": "No usable LAN address was found, so a phone cannot open this settings page from the QR code.",
+  "externalPlayerPreferenceLabel": "External player",
+  "externalPlayerInternal": "Built-in player",
+  "externalPlayerUnavailable": "{package} (unavailable)",
+  "@externalPlayerUnavailable": {
+    "placeholders": {
+      "package": {"type": "String"}
+    }
+  },
+  "externalPlayerActive": "Playing in the external player. The Zanzibarr stream stays open for seeking.",
+  "externalPlayerReopen": "Open again",
+  "savedResultsTitle": "Saved search results",
+  "saveResultTooltip": "Save search result",
+  "removeSavedResultTooltip": "Remove saved result",
+  "savedResultsEmpty": "No saved search results yet. Use the bookmark button on a result to save it here.",
+  "savedResultsSourceMissing": "The original indexer profile no longer exists, so this saved result cannot be opened.",
+  "savedResultsProviderMissing": "The original Easynews provider profile no longer exists, so this saved result cannot be opened.",
+  "searchHideRarTitle": "Hide RAR results",
+  "searchHideRarSubtitle": "Downloads the small NZB document first, then hides releases containing RAR volumes. Direct videos, 7z and undetermined results stay visible.",
   "settingsHttpSectionTitle": "HTTP requests",
   "settingsHttpSectionSubtitle": "Set an optional custom User-Agent for indexers, Easynews, metadata and updates. OpenSubtitles keeps its required identifier; NNTP is unaffected.",
   "settingsHttpUserAgentLabel": "Custom User-Agent",

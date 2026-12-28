@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:zanzibarr/metadata/metadata_service.dart';
+import 'package:zanzibarr/player/external_player.dart';
 import 'package:zanzibarr/settings/http_user_agent.dart';
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
+import 'package:zanzibarr/settings/search_preferences.dart';
 import 'package:zanzibarr/settings/settings_screen.dart';
 import 'package:zanzibarr/settings/ui_preferences.dart';
+import 'package:zanzibarr/settings/web_settings_server.dart';
 
 import 'l10n_test_helper.dart';
 
@@ -327,6 +332,155 @@ void main() {
     expect(find.textContaining('Kaydedilemedi:'), findsOneWidget);
     expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsNothing);
   });
+
+  testWidgets('harici oynatıcı seçimi kalıcı tercihlere yazılır', (
+    tester,
+  ) async {
+    final uiStore = _FakeUiPreferencesStore();
+    final preferences = UiPreferencesController(uiStore)
+      ..playbackDefaults = uiStore.value;
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(
+        store: _FakeStore(),
+        uiPreferences: preferences,
+        externalPlayersLoader: () async => const [
+          ExternalPlayerApp(
+            label: 'Just Player',
+            packageName: 'com.example.justplayer',
+          ),
+          ExternalPlayerApp(label: 'VLC', packageName: 'org.videolan.vlc'),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.widgetWithText(DropdownButtonFormField<String>, 'Harici oynatıcı'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Just Player').last);
+    await tester.pumpAndSettle();
+
+    expect(uiStore.value.externalPlayerPackage, 'com.example.justplayer');
+    expect(uiStore.writes, isNotEmpty);
+  });
+
+  testWidgets('kaldırılan harici oynatıcı dahili gibi gösterilmez', (
+    tester,
+  ) async {
+    final uiStore = _FakeUiPreferencesStore()
+      ..value = const PlaybackDefaults(
+        externalPlayerPackage: 'com.removed.player',
+      );
+    final preferences = UiPreferencesController(uiStore)
+      ..playbackDefaults = uiStore.value;
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(
+        store: _FakeStore(),
+        uiPreferences: preferences,
+        externalPlayersLoader: () async => const [
+          ExternalPlayerApp(label: 'VLC', packageName: 'org.videolan.vlc'),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('com.removed.player (kullanılamıyor)'), findsOneWidget);
+    expect(uiStore.value.externalPlayerPackage, 'com.removed.player');
+  });
+
+  testWidgets('RAR sonuçlarını gizleme tercihi kalıcı kaydedilir', (
+    tester,
+  ) async {
+    const channel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
+    final memory = <String, String>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
+          final key = args['key'] as String?;
+          switch (call.method) {
+            case 'read':
+              return memory[key];
+            case 'write':
+              memory[key!] = args['value'] as String;
+              return null;
+            case 'delete':
+              memory.remove(key);
+              return null;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+    final store = SearchPreferencesStore();
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(
+        store: _FakeStore(),
+        uiPreferences: turkishUiPreferences(),
+        searchPreferencesStore: store,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.widgetWithText(SwitchListTile, 'RAR sonuçlarını gizle'),
+    );
+    await tester.pumpAndSettle();
+    expect(memory['search.hideRarResults'], 'true');
+    expect(await store.loadHideRarResults(), isTrue);
+  });
+
+  testWidgets(
+    'web ayar QR kodu activeUrl ile üretilir ve loopbackte gösterilmez',
+    (tester) async {
+      final previousUrl = WebSettingsServer.shared.activeUrl;
+      final previousError = WebSettingsServer.shared.activeError;
+      addTearDown(() {
+        WebSettingsServer.shared.activeUrl = previousUrl;
+        WebSettingsServer.shared.activeError = previousError;
+      });
+      const url = 'http://192.168.1.20:8099/?t=TESTTOKEN';
+      WebSettingsServer.shared.activeUrl = url;
+      _tallSurface(tester);
+      await tester.pumpWithL10n(SettingsScreen(store: _FakeStore()));
+      await tester.pumpAndSettle();
+
+      expect(webSettingsQrPayload(url), url);
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.text(url), findsOneWidget);
+
+      WebSettingsServer.shared.activeUrl = 'http://127.0.0.1:8099/?t=TESTTOKEN';
+      expect(webSettingsQrPayload(WebSettingsServer.shared.activeUrl), isNull);
+      expect(
+        webSettingsQrPayload('http://localhost:8099/?t=TESTTOKEN'),
+        isNull,
+      );
+      expect(
+        webSettingsQrPayload('http://LOCALHOST:8099/?t=TESTTOKEN'),
+        isNull,
+      );
+      expect(webSettingsQrPayload('http://[::1]:8099/?t=TESTTOKEN'), isNull);
+      await tester.pumpWithL10n(SettingsScreen(store: _FakeStore()));
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsNothing);
+      expect(
+        find.textContaining('Kullanılabilir yerel ağ adresi'),
+        findsOneWidget,
+      );
+
+      WebSettingsServer.shared.activeUrl = null;
+      await tester.pumpWithL10n(SettingsScreen(store: _FakeStore()));
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsNothing);
+    },
+  );
 
   testWidgets('özel User-Agent ayar ekranından kaydedilir ve sıfırlanır', (
     tester,

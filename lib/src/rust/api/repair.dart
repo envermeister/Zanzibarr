@@ -8,7 +8,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'streaming.dart';
 
 // These functions are ignored because they are not marked as `pub`: `cache_for`, `fetch_segment`, `file`, `locate`, `locator_for`, `new`, `run_repair_inner`, `run_repair_session`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ActiveRepair`, `NntpRepairFetcher`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ActiveRepair`, `NntpRepairFetcher`, `RepairPathGuard`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `drop`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `has_file`, `read_par2`, `read_range`
 
 /// Onarım oturumunu başlatır ve kimliği hemen döndürür. Sonuç

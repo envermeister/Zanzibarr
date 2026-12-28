@@ -1838,6 +1838,96 @@ abstract class AppLocalizations {
   /// **'Stop server'**
   String get settingsWebStop;
 
+  /// No description provided for @settingsWebQrDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'QR code that opens Zanzibarr web settings'**
+  String get settingsWebQrDescription;
+
+  /// No description provided for @settingsWebQrLoopbackWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'No usable LAN address was found, so a phone cannot open this settings page from the QR code.'**
+  String get settingsWebQrLoopbackWarning;
+
+  /// No description provided for @externalPlayerPreferenceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'External player'**
+  String get externalPlayerPreferenceLabel;
+
+  /// No description provided for @externalPlayerInternal.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in player'**
+  String get externalPlayerInternal;
+
+  /// No description provided for @externalPlayerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'{package} (unavailable)'**
+  String externalPlayerUnavailable(String package);
+
+  /// No description provided for @externalPlayerActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing in the external player. The Zanzibarr stream stays open for seeking.'**
+  String get externalPlayerActive;
+
+  /// No description provided for @externalPlayerReopen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open again'**
+  String get externalPlayerReopen;
+
+  /// No description provided for @savedResultsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved search results'**
+  String get savedResultsTitle;
+
+  /// No description provided for @saveResultTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Save search result'**
+  String get saveResultTooltip;
+
+  /// No description provided for @removeSavedResultTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove saved result'**
+  String get removeSavedResultTooltip;
+
+  /// No description provided for @savedResultsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No saved search results yet. Use the bookmark button on a result to save it here.'**
+  String get savedResultsEmpty;
+
+  /// No description provided for @savedResultsSourceMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The original indexer profile no longer exists, so this saved result cannot be opened.'**
+  String get savedResultsSourceMissing;
+
+  /// No description provided for @savedResultsProviderMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The original Easynews provider profile no longer exists, so this saved result cannot be opened.'**
+  String get savedResultsProviderMissing;
+
+  /// No description provided for @searchHideRarTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide RAR results'**
+  String get searchHideRarTitle;
+
+  /// No description provided for @searchHideRarSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads the small NZB document first, then hides releases containing RAR volumes. Direct videos, 7z and undetermined results stay visible.'**
+  String get searchHideRarSubtitle;
+
   /// No description provided for @settingsHttpSectionTitle.
   ///
   /// In en, this message translates to:

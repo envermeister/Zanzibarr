@@ -10,14 +10,17 @@ import '../player/playback_tabs.dart';
 import '../settings/http_user_agent.dart';
 import '../settings/indexer_settings.dart';
 import '../settings/provider_settings.dart';
+import '../settings/search_preferences.dart';
 import '../settings/settings_screen.dart';
 import '../settings/ui_preferences.dart';
 import '../src/rust/api/easynews.dart'
     show EasynewsConfigDto, easynewsDownloadNzb;
-import '../src/rust/api/health.dart' show NzbHealthDto, checkNzbHealth;
+import '../src/rust/api/health.dart'
+    show NzbHealthDto, checkNzbHealth, nzbContainsRar;
 import '../src/rust/api/search.dart';
 import '../src/rust/api/streaming.dart' show ProviderConfigDto;
 import '../tv_focus.dart';
+import 'saved_search_results.dart';
 import 'search_history.dart';
 
 /// Arama sonucunun geldiği kaynak (motor tarafıyla aynı sabitler).
@@ -53,6 +56,7 @@ typedef EasynewsDownloadFn =
 /// FRB `checkNzbHealth` imzası; testlerde sahte enjekte edilebilir.
 typedef NzbHealthFn =
     Future<NzbHealthDto> Function(ProviderConfigDto config, String nzbPath);
+typedef NzbContainsRarFn = Future<bool> Function(String nzbPath);
 
 /// Newznab indexer'da arama yapıp sonucu NZB indirmeden oynatıcıya bağlayan
 /// ekran.
@@ -71,7 +75,10 @@ class SearchScreen extends StatefulWidget {
     this.uiPreferences,
     this.providerStore,
     this.healthFn,
+    this.nzbContainsRarFn,
     this.historyStore,
+    this.savedResultsStore,
+    this.searchPreferencesStore,
     this.initialQuery,
   });
 
@@ -103,8 +110,17 @@ class SearchScreen extends StatefulWidget {
   /// Null ise FRB `checkNzbHealth` kullanılır.
   final NzbHealthFn? healthFn;
 
+  /// NZB-document RAR classifier used by the optional result filter.
+  final NzbContainsRarFn? nzbContainsRarFn;
+
+  /// Search-specific preferences such as hiding RAR releases.
+  final SearchPreferencesStore? searchPreferencesStore;
+
   /// Son/kayıtlı aramalar için; null ise gerçek depo kullanılır.
   final SearchHistoryStore? historyStore;
+
+  /// Individual saved search results and their source profile references.
+  final SavedSearchResultsStore? savedResultsStore;
 
   /// Katalogdan gelen hazır sorgu (ör. `The Matrix 1999` ya da
   /// `High Potential S01E01`). Ayarlar yüklenince arama kendiliğinden başlar.
@@ -127,8 +143,14 @@ class _SearchScreenState extends State<SearchScreen> {
   late final EasynewsDownloadFn _easynewsDownloadFn =
       widget.easynewsDownloadFn ?? _defaultEasynewsDownload;
   late final NzbHealthFn _healthFn = widget.healthFn ?? _defaultHealth;
+  late final NzbContainsRarFn _nzbContainsRarFn =
+      widget.nzbContainsRarFn ?? _defaultNzbContainsRar;
+  late final SearchPreferencesStore _searchPreferencesStore =
+      widget.searchPreferencesStore ?? SearchPreferencesStore();
   late final SearchHistoryStore _historyStore =
       widget.historyStore ?? SearchHistoryStore();
+  late final SavedSearchResultsStore _savedResultsStore =
+      widget.savedResultsStore ?? SavedSearchResultsStore();
 
   /// TMDB + OMDb metadata katmanı: kart afişi, puanı ve ayrıntı sayfası.
   /// Anahtar girilmemişse hiç ağ isteği atmaz (kontrol servis içinde).
@@ -155,6 +177,12 @@ class _SearchScreenState extends State<SearchScreen> {
   /// members.easynews.com aynı NNTP hesabına bakar).
   EasynewsConfigDto? _easynewsConfig;
 
+  /// Provider identity loaded with the current settings, and the identity
+  /// captured for the displayed result set. The latter must not change when
+  /// the user selects another account before bookmarking an older result.
+  String _loadedProviderProfileId = '';
+  String _resultsProviderProfileId = '';
+
   List<SearchItemDto>? _items;
   int? _total;
   bool _searching = false;
@@ -167,6 +195,8 @@ class _SearchScreenState extends State<SearchScreen> {
   /// depo yüklenince tek seferlik doldurulur.
   List<String> _recentQueries = const [];
   List<String> _savedQueries = const [];
+  List<SavedSearchResult> _savedResults = const [];
+  bool _showSavedResults = false;
 
   /// Sonuçlar gelince odak ilk karta taşınır; TV kumandası kullanıcısı
   /// IME'den çıkınca doğrudan listeyi dolaşmaya başlar (issue #4).
@@ -183,7 +213,20 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// Denetim sırasında indirilmiş NZB yolları: kullanıcı "oynat" derse
   /// aynı küçük dosya yeniden indirilmez.
-  final Map<int, String> _downloadedPaths = {};
+  final Map<String, String> _downloadedPaths = <String, String>{};
+  final Set<int> _hiddenRarIndices = <int>{};
+  bool _hideRarResults = false;
+
+  static String _resultIdentity(SearchItemDto item) =>
+      '${item.source}|${item.sourceId}|${item.nzbUrl}';
+
+  List<int> get _visibleIndices {
+    final items = _items ?? const <SearchItemDto>[];
+    return [
+      for (var index = 0; index < items.length; index++)
+        if (!_hideRarResults || !_hiddenRarIndices.contains(index)) index,
+    ];
+  }
 
   static Future<SearchPageDto> _defaultSearch({
     List<IndexerConfigDto>? indexers,
@@ -203,6 +246,9 @@ class _SearchScreenState extends State<SearchScreen> {
     ProviderConfigDto config,
     String nzbPath,
   ) => checkNzbHealth(config: config, nzbPath: nzbPath);
+
+  static Future<bool> _defaultNzbContainsRar(String nzbPath) =>
+      nzbContainsRar(nzbPath: nzbPath);
 
   /// Sağlayıcı adından Easynews web arama yapılandırması türetir:
   /// host `easynews.com` veya `*.easynews.com` ise ve NNTP kimlik bilgileri
@@ -261,6 +307,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _queryController.addListener(() => setState(() {}));
     _loadSettings();
     _loadHistory();
+    _loadSavedResults();
   }
 
   /// Geçmiş/kayıtlı aramaları depodan çizer. Secure storage test ortamında
@@ -279,6 +326,47 @@ class _SearchScreenState extends State<SearchScreen> {
       });
     } catch (_) {
       // Depo okunamazsa geçmiş sessizce boş kalır.
+    }
+  }
+
+  Future<void> _loadSavedResults() async {
+    try {
+      final results = await _savedResultsStore.load().timeout(
+        const Duration(seconds: 3),
+      );
+      if (!mounted) return;
+      setState(() => _savedResults = results);
+    } catch (_) {
+      // Saved results are optional when secure storage is unavailable.
+    }
+  }
+
+  Future<void> _toggleSavedResults() async {
+    if (!_showSavedResults) await _loadSavedResults();
+    if (!mounted) return;
+    setState(() => _showSavedResults = !_showSavedResults);
+  }
+
+  bool _isResultSaved(SearchItemDto item) {
+    final identity = _resultIdentity(item);
+    return _savedResults.any((result) => result.identity == identity);
+  }
+
+  Future<void> _toggleSaveResult(SearchItemDto item) async {
+    try {
+      if (_isResultSaved(item)) {
+        await _savedResultsStore.remove(item);
+      } else {
+        await _savedResultsStore.save(
+          item,
+          providerProfileId: item.source == kSearchSourceEasynews
+              ? _resultsProviderProfileId
+              : '',
+        );
+      }
+      await _loadSavedResults();
+    } catch (_) {
+      // A save failure never starts a download or changes playback.
     }
   }
 
@@ -308,24 +396,52 @@ class _SearchScreenState extends State<SearchScreen> {
       // Secure storage okunamazsa indexer yokmuş gibi davran; kullanıcı
       // ayarlardan yeniden girmeyi deneyebilir.
     }
+    var providerProfileId = '';
     try {
-      // Sağlayıcı ayarları yalnız ön kontrol rozetleri için gereklidir;
-      // depo beklenmedik biçimde yanıt vermezse (ör. test ortamı) arama
-      // ve oynatma akışı ezilmesin diye kısa bir zaman aşımı koruması var.
-      provider = await _providerStore.load().timeout(
+      // Resolve credentials and identity from one profile snapshot. Separate
+      // load()/activeProfileId() calls could otherwise combine account A's
+      // credentials with account B's identity during an account switch.
+      final providerProfiles = await _providerStore.loadProfiles().timeout(
+        const Duration(seconds: 3),
+      );
+      if (providerProfiles.isNotEmpty) {
+        final activeProvider = await _providerStore
+            .activeProfileOf(providerProfiles)
+            .timeout(const Duration(seconds: 3));
+        provider = activeProvider.settings;
+        providerProfileId = activeProvider.id;
+      }
+    } catch (_) {
+      // Sağlayıcı ayarı okunamazsa ön kontrol sessizce kapalı kalır. An
+      // unavailable identity fails closed when a saved result is reopened.
+    }
+    var hideRar = false;
+    try {
+      hideRar = await _searchPreferencesStore.loadHideRarResults().timeout(
         const Duration(seconds: 3),
       );
     } catch (_) {
-      // Sağlayıcı ayarı okunamazsa ön kontrol sessizce kapalı kalır.
+      hideRar = false;
     }
     _lowMemoryMode = widget.uiPreferences?.playbackDefaults.lowMemory ?? false;
     if (!mounted) return;
     setState(() {
+      _hideRarResults = hideRar;
+      if (!hideRar) _hiddenRarIndices.clear();
       _indexerProfiles = profiles;
       _providerSettings = provider;
       _easynewsConfig = _deriveEasynewsConfig(provider);
+      _loadedProviderProfileId = providerProfileId;
       _loadingSettings = false;
     });
+    if (_items != null) {
+      // Returning from Settings replaces the previous sweep, never joins it:
+      // otherwise two same-generation loops duplicate NZB/STAT requests and
+      // can each spend the low-memory health-check budget.
+      final generation = ++_healthGeneration;
+      _healthStates.clear();
+      unawaited(_startHealthSweep(generation));
+    }
     // Katalogdan gelindiğinde sorgu hazır: indexer profilleri yüklendikten
     // sonra arama kendiliğinden çalışır (kullanıcı "ara"ya basmaz).
     final initial = widget.initialQuery?.trim();
@@ -356,13 +472,16 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!_indexerReady && _easynewsConfig == null) return;
     setState(() {
       _searching = true;
+      _showSavedResults = false;
       _error = null;
     });
     try {
       final indexers = _searchIndexers;
+      final easynewsConfig = _easynewsConfig;
+      final resultsProviderProfileId = _loadedProviderProfileId;
       final page = await _searchFn(
         indexers: indexers.isEmpty ? null : indexers,
-        easynews: _easynewsConfig,
+        easynews: easynewsConfig,
         query: query,
         limit: _pageSize,
         offset: 0,
@@ -374,10 +493,12 @@ class _SearchScreenState extends State<SearchScreen> {
       // yolları geçersiz; tarama yeni kuşakla başlar.
       _healthGeneration++;
       _healthStates.clear();
+      _hiddenRarIndices.clear();
       _downloadedPaths.clear();
       setState(() {
         _items = page.items;
         _total = page.total?.toInt();
+        _resultsProviderProfileId = resultsProviderProfileId;
         _searching = false;
       });
       if (page.items.isNotEmpty) {
@@ -401,11 +522,12 @@ class _SearchScreenState extends State<SearchScreen> {
   /// daha oynat tuşuna basmadan).
   ///
   /// Davranış sınırları:
-  /// - Sağlayıcı ayarları eksikse hiç başlamaz (rozetler gizli kalır).
+  /// - Sağlayıcı ayarları eksikse yalnız sağlık rozetleri atlanır; isteğe
+  ///   bağlı NZB/RAR sınıflandırması yine çalışır.
   /// - Her öğe için NZB küçük olduğundan bir kez indirilir ve yol
   ///   [`_downloadedPaths`]te saklanır; oynatmada yeniden indirilmez.
-  /// - Üst üste iki hata (indirme/sunucu erişimi) taramayı keser;
-  ///   kalan kartlarda rozet çıkmaz.
+  /// - Üst üste iki sağlık hatası yalnız NNTP denetimlerini keser; kalan
+  ///   sonuçların NZB/RAR sınıflandırması devam eder.
   /// - Yeni arama/temizleme kuşağı geçersiz kılarsa bekleyen adımlar
   ///   sonuç uygulamaz.
   /// Sonucun NZB'sini indirir: kaynak Easynews'te `dl-nzb` POST'u, indexer'da
@@ -429,12 +551,18 @@ class _SearchScreenState extends State<SearchScreen> {
   IndexerConfigDto _configForItem(SearchItemDto item) {
     final profiles = _indexerProfiles;
     final byId = profiles.where((p) => p.id == item.sourceId).toList();
+    if (byId.isNotEmpty) {
+      final profile = byId.first;
+      return IndexerConfigDto(
+        id: profile.id,
+        baseUrl: profile.baseUrl,
+        apiKey: profile.apiKey,
+      );
+    }
     final fallback = profiles
         .where((p) => p.searchable)
         .toList(growable: false);
-    final profile = byId.isNotEmpty
-        ? byId.first
-        : (fallback.isEmpty ? null : fallback.first);
+    final profile = fallback.isEmpty ? null : fallback.first;
     if (profile == null) {
       return const IndexerConfigDto(id: '', baseUrl: '', apiKey: '');
     }
@@ -445,10 +573,46 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  Future<String> _downloadSavedItemNzb(SavedSearchResult result) async {
+    final item = result.item;
+    if (item.source != kSearchSourceEasynews) {
+      final l10n = AppLocalizations.of(context);
+      final profiles = await _store.loadProfiles();
+      final matches = profiles.where((profile) => profile.id == item.sourceId);
+      if (matches.isEmpty) {
+        throw StateError(l10n.savedResultsSourceMissing);
+      }
+      final profile = matches.first;
+      return _downloadFn(
+        IndexerConfigDto(
+          id: profile.id,
+          baseUrl: profile.baseUrl,
+          apiKey: profile.apiKey,
+        ),
+        item.nzbUrl,
+        item.title,
+      );
+    }
+    final l10n = AppLocalizations.of(context);
+    final profiles = await _providerStore.loadProfiles();
+    final matches = profiles.where(
+      (profile) => profile.id == result.providerProfileId,
+    );
+    if (matches.isEmpty) {
+      throw StateError(l10n.savedResultsProviderMissing);
+    }
+    final config = _deriveEasynewsConfig(matches.first.settings);
+    if (config == null) {
+      throw StateError(l10n.savedResultsProviderMissing);
+    }
+    return _easynewsDownloadFn(config, item.nzbUrl, item.title);
+  }
+
   Future<void> _startHealthSweep(int generation) async {
     final items = _items;
     if (items == null || items.isEmpty) return;
-    if (!_providerSettings.isComplete) return;
+    final healthEnabled = _providerSettings.isComplete;
+    if (!healthEnabled && !_hideRarResults) return;
     final providerConfig = ProviderConfigDto(
       host: _providerSettings.host,
       port: _providerSettings.port,
@@ -457,25 +621,54 @@ class _SearchScreenState extends State<SearchScreen> {
       maxConnections: _providerSettings.maxConnections,
     );
     var consecutiveFailures = 0;
-    final itemLimit = _lowMemoryMode
-        ? (items.length < 10 ? items.length : 10)
-        : items.length;
-    for (var index = 0; index < itemLimit; index++) {
+    var healthStopped = false;
+    for (var index = 0; index < items.length; index++) {
       if (!mounted || generation != _healthGeneration) return;
+      final item = items[index];
+      if (_hideRarResults) {
+        try {
+          // RAR classification needs only the small NZB, not NNTP bodies.
+          // Fail open: an unreadable result remains visible.
+          final identity = _resultIdentity(item);
+          var path = _downloadedPaths[identity];
+          if (path == null) {
+            path = await _downloadItemNzb(item);
+            if (!mounted || generation != _healthGeneration) return;
+            _downloadedPaths[identity] = path;
+          }
+          final containsRar = await _nzbContainsRarFn(path);
+          if (!mounted || generation != _healthGeneration) return;
+          if (containsRar) {
+            setState(() {
+              _hiddenRarIndices.add(index);
+              _healthStates.remove(index);
+            });
+            continue;
+          }
+        } catch (_) {
+          // Download/parse failure is deliberately not treated as RAR.
+        }
+      }
+      // A failed RAR request can complete after a new search. Never let that
+      // old generation start another download or leave a spinner on new items.
+      if (!mounted || generation != _healthGeneration) return;
+      if (!healthEnabled || healthStopped || (_lowMemoryMode && index >= 10)) {
+        continue;
+      }
       if (_healthStates[index] is _HealthDone ||
           _healthStates[index] is _HealthFailed) {
         continue;
       }
-      final item = items[index];
       setState(() => _healthStates[index] = _HealthChecking());
       try {
         // Denetim küçük NZB indirerek yapılır; aynı dosya oynatmada da
         // kullanılır (yeniden indirme yok).
-        var path = _downloadedPaths[index];
+        final identity = _resultIdentity(item);
+        var path = _downloadedPaths[identity];
         if (path == null) {
           path = await _downloadItemNzb(item);
           if (!mounted || generation != _healthGeneration) return;
-          _downloadedPaths[index] = path;
+          _downloadedPaths[identity] = path;
         }
         final report = await _healthFn(providerConfig, path);
         if (!mounted || generation != _healthGeneration) return;
@@ -485,24 +678,49 @@ class _SearchScreenState extends State<SearchScreen> {
         if (!mounted || generation != _healthGeneration) return;
         setState(() => _healthStates[index] = _HealthFailed());
         consecutiveFailures++;
-        if (consecutiveFailures >= 2) return;
+        // Stop only NNTP health checks. NZB-only RAR classification must still
+        // visit every later result, including when the provider is offline.
+        if (consecutiveFailures >= 2) healthStopped = true;
       }
     }
   }
 
-  Future<void> _downloadAndPlay(int index) async {
+  Future<void> _downloadAndPlay(
+    int index, {
+    SavedSearchResult? savedResult,
+  }) async {
     if (_busyIndex != null) return;
-    final item = _items![index];
+    final item = savedResult?.item ?? _items![index];
     // Oynatma başlarken sağlık taraması CPU/ağ için yarışmasın: mevcut
     // çağrı sonuçsuz kapanır, kalan NZB/STAT adımları hiç başlamaz.
-    _healthGeneration++;
+    final generation = ++_healthGeneration;
     _healthStates.clear();
     setState(() => _busyIndex = index);
     try {
-      // Ön kontrol aynı NZB'yi zaten indirdiyse yol yeniden kullanılır.
-      final path = _downloadedPaths[index] ?? await _downloadItemNzb(item);
-      if (!mounted) return;
-      _downloadedPaths[index] = path;
+      final identity = _resultIdentity(item);
+      // Saved results always revalidate their original source profile and
+      // download the small document again. A transient cached NZB must never
+      // bypass a deleted-profile error or carry another account's authority.
+      final path = savedResult != null
+          ? await _downloadSavedItemNzb(savedResult)
+          : _downloadedPaths[identity] ?? await _downloadItemNzb(item);
+      if (!mounted || generation != _healthGeneration) return;
+      if (savedResult == null) _downloadedPaths[identity] = path;
+      if (savedResult == null && _hideRarResults) {
+        try {
+          // A tap can outrun the background sweep. Recheck the same NZB before
+          // opening so an enabled RAR filter cannot be bypassed by timing.
+          final containsRar = await _nzbContainsRarFn(path);
+          if (!mounted || generation != _healthGeneration) return;
+          if (containsRar) {
+            setState(() => _hiddenRarIndices.add(index));
+            return;
+          }
+        } catch (_) {
+          // Unknown formats remain playable/visible (fail open).
+        }
+      }
+      if (!mounted || generation != _healthGeneration) return;
       final onDownloaded = widget.onDownloaded;
       if (onDownloaded != null) {
         onDownloaded(path);
@@ -510,7 +728,7 @@ class _SearchScreenState extends State<SearchScreen> {
         await PlaybackTabsCoordinator.open(context, path);
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _healthGeneration) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -589,9 +807,21 @@ class _SearchScreenState extends State<SearchScreen> {
           onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(
-          l10n.searchTitle,
+          _showSavedResults ? l10n.savedResultsTitle : l10n.searchTitle,
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
+        actions: [
+          IconButton(
+            tooltip: l10n.savedResultsTitle,
+            onPressed: _toggleSavedResults,
+            icon: Icon(
+              _showSavedResults
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
+              size: 20,
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -672,6 +902,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildBody(BuildContext context, AppLocalizations l10n) {
+    if (_showSavedResults) return _buildSavedResults(context, l10n);
     if (_loadingSettings) {
       return const Center(
         child: SizedBox.square(
@@ -720,23 +951,66 @@ class _SearchScreenState extends State<SearchScreen> {
         message: l10n.searchNoResults,
       );
     }
+    final visibleIndices = _visibleIndices;
+    if (visibleIndices.isEmpty) {
+      return _HintView(
+        icon: Icons.search_off_rounded,
+        message: l10n.searchNoResults,
+      );
+    }
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-      itemCount: items.length,
+      itemCount: visibleIndices.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, index) => _SearchResultCard(
-        item: items[index],
-        busy: _busyIndex == index,
-        enabled: _busyIndex == null,
-        health: _healthStates[index],
-        focusNode: index == 0 ? _firstResultFocusNode : null,
-        metadataService: _metadataService,
-        refreshToken: _metadataRefresh,
-        onTap: () => _downloadAndPlay(index),
-        onOpenInNewTab: PlaybackTabsCoordinator.isEnabled
-            ? () => _downloadAndPlay(index)
-            : null,
-      ),
+      itemBuilder: (context, position) {
+        final index = visibleIndices[position];
+        return _SearchResultCard(
+          item: items[index],
+          busy: _busyIndex == index,
+          enabled: _busyIndex == null,
+          health: _healthStates[index],
+          focusNode: position == 0 ? _firstResultFocusNode : null,
+          metadataService: _metadataService,
+          refreshToken: _metadataRefresh,
+          saved: _isResultSaved(items[index]),
+          onSaveToggle: () => _toggleSaveResult(items[index]),
+          onTap: () => _downloadAndPlay(index),
+          onOpenInNewTab: PlaybackTabsCoordinator.isEnabled
+              ? () => _downloadAndPlay(index)
+              : null,
+        );
+      },
+    );
+  }
+
+  Widget _buildSavedResults(BuildContext context, AppLocalizations l10n) {
+    if (_savedResults.isEmpty) {
+      return _HintView(
+        icon: Icons.bookmark_border_rounded,
+        message: l10n.savedResultsEmpty,
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+      itemCount: _savedResults.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final result = _savedResults[index];
+        return _SearchResultCard(
+          item: result.item,
+          busy: _busyIndex == index,
+          enabled: _busyIndex == null,
+          focusNode: index == 0 ? _firstResultFocusNode : null,
+          metadataService: _metadataService,
+          refreshToken: _metadataRefresh,
+          saved: true,
+          onSaveToggle: () => _toggleSaveResult(result.item),
+          onTap: () => _downloadAndPlay(index, savedResult: result),
+          onOpenInNewTab: PlaybackTabsCoordinator.isEnabled
+              ? () => _downloadAndPlay(index, savedResult: result)
+              : null,
+        );
+      },
     );
   }
 }
@@ -773,6 +1047,8 @@ class _SearchResultCard extends StatefulWidget {
     this.onOpenInNewTab,
     this.metadataService,
     this.refreshToken = 0,
+    this.saved = false,
+    this.onSaveToggle,
   });
 
   final SearchItemDto item;
@@ -793,6 +1069,9 @@ class _SearchResultCard extends StatefulWidget {
 
   /// Ayarlardan dönüşte artar: kart metadata'yı yeniden çözer.
   final int refreshToken;
+
+  final bool saved;
+  final VoidCallback? onSaveToggle;
 
   @override
   State<_SearchResultCard> createState() => _SearchResultCardState();
@@ -1169,6 +1448,28 @@ class _SearchResultCardState extends State<_SearchResultCard> {
                           fontSize: 11,
                         ),
                       ),
+                    ),
+                  if (widget.onSaveToggle != null)
+                    IconButton(
+                      tooltip: widget.saved
+                          ? AppLocalizations.of(
+                              context,
+                            ).removeSavedResultTooltip
+                          : AppLocalizations.of(context).saveResultTooltip,
+                      icon: Icon(
+                        widget.saved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        size: 17,
+                      ),
+                      color: foreground.withValues(alpha: 0.65),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      onPressed: widget.enabled ? widget.onSaveToggle : null,
                     ),
                   if (_metadata != null)
                     IconButton(

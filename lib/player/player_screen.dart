@@ -66,6 +66,7 @@ class PlayerScreen extends StatefulWidget {
     this.tabProfile,
     this.onRequestClose,
     this.browserLauncher,
+    this.externalPlayerLauncher,
     this.osStore,
     this.osSearchFn,
     this.osDownloadFn,
@@ -89,6 +90,10 @@ class PlayerScreen extends StatefulWidget {
 
   /// Testlerde dış tarayıcı çağrısını doğrulamak için enjekte edilir.
   final BrowserLauncher? browserLauncher;
+
+  /// Optional Android external-player launcher used by tests and by the
+  /// persistent external-player preference. Null uses the native channel.
+  final ExternalPlayerLauncher? externalPlayerLauncher;
 
   /// Testlerde sahte depo enjekte etmek için; null ise gerçek depo kullanılır.
   final ProviderSettingsStore? store;
@@ -333,6 +338,8 @@ class PlayerScreenState extends State<PlayerScreen>
   bool _audioPreferenceApplied = false;
   // Low-memory mode: smaller NNTP/mpv buffers and no scrub thumbnails.
   bool _lowMemoryMode = false;
+  String _externalPlayerPackage = '';
+  bool _externalHandoffActive = false;
   // Video sığdırma kipi: false=contain (oran korunur), true=cover (doldur).
   bool _videoFill = false;
 
@@ -409,7 +416,11 @@ class PlayerScreenState extends State<PlayerScreen>
     final stream = _nativeStream;
     if (stream == null) return;
     try {
-      final opened = await openStreamInExternalPlayer(streamUrl: stream.url);
+      final opened = await openStreamInExternalPlayer(
+        streamUrl: stream.url,
+        packageName: _externalPlayerPackage,
+        launcher: widget.externalPlayerLauncher,
+      );
       if (!opened) return;
       await _saveHistoryPosition();
       await _player.pause();
@@ -634,6 +645,7 @@ class PlayerScreenState extends State<PlayerScreen>
       _startupFailed = false;
       _error = null;
       _playbackReady = false;
+      _externalHandoffActive = false;
       _position = Duration.zero;
       _duration = Duration.zero;
       _playing = false;
@@ -706,6 +718,7 @@ class PlayerScreenState extends State<PlayerScreen>
       _onStartupTimeout,
       after: info.compressed ? _compressedOpenTimeout : null,
     );
+    if (await _openPreferredExternalPlayer(info)) return;
     await _player.open(Media(info.url));
 
     if (!mounted || _startupFailed) return;
@@ -718,6 +731,34 @@ class PlayerScreenState extends State<PlayerScreen>
     _onTracks(_player.state.tracks);
     unawaited(_autoLoadExternalSubtitle(info));
     _startHdr10PlusPolling();
+  }
+
+  /// If the user chose a permanent Android external player, hand off before
+  /// mpv creates a decoder/surface. Failure never silently falls back to the
+  /// internal player: the same startup error surface explains the problem.
+  Future<bool> _openPreferredExternalPlayer(StreamInfo info) async {
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        _externalPlayerPackage.isEmpty) {
+      return false;
+    }
+    try {
+      await openStreamInExternalPlayer(
+        streamUrl: info.url,
+        packageName: _externalPlayerPackage,
+        launcher: widget.externalPlayerLauncher,
+      );
+      _startupGuard.cancel();
+      if (!mounted) return true;
+      setState(() {
+        _externalHandoffActive = true;
+        _startupActive = false;
+        _status = AppLocalizations.of(context).externalPlayerActive;
+      });
+      return true;
+    } catch (error) {
+      await _handleStreamStartupError(error);
+      return true;
+    }
   }
 
   // ---- OpenSubtitles external subtitles -----------------------------------
@@ -1583,8 +1624,9 @@ class PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _loadPreferences() async {
     try {
-      _lowMemoryMode =
-          (await _preferenceStore.loadPlaybackDefaults()).lowMemory;
+      final defaults = await _preferenceStore.loadPlaybackDefaults();
+      _lowMemoryMode = defaults.lowMemory;
+      _externalPlayerPackage = defaults.externalPlayerPackage;
     } catch (_) {
       // A storage failure retains the normal performance profile.
     }
@@ -3923,7 +3965,45 @@ class PlayerScreenState extends State<PlayerScreen>
               onRepair: _repairActive ? null : () => unawaited(_startRepair()),
               onCancelRepair: _cancelRepair,
             )
+          : _externalHandoffActive
+          ? _buildExternalHandoffSurface()
           : _buildVideoSurface(),
+    );
+  }
+
+  Widget _buildExternalHandoffSurface() {
+    final l10n = AppLocalizations.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.open_in_new_rounded,
+              size: 56,
+              color: Colors.white70,
+            ),
+            const SizedBox(height: 20),
+            Text(
+              l10n.externalPlayerActive,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 17),
+            ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: openInExternalPlayer,
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(l10n.externalPlayerReopen),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => unawaited(_closePlayer()),
+              child: Text(l10n.closePlayer),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

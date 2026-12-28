@@ -2,15 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/player/playback_tabs.dart';
+import 'package:zanzibarr/search/saved_search_results.dart';
 import 'package:zanzibarr/search/search_history.dart';
 import 'package:zanzibarr/search/search_screen.dart';
 import 'package:zanzibarr/settings/indexer_settings.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
-import 'package:zanzibarr/src/rust/api/easynews.dart'
-    show EasynewsConfigDto;
+import 'package:zanzibarr/settings/search_preferences.dart';
+import 'package:zanzibarr/src/rust/api/easynews.dart' show EasynewsConfigDto;
 import 'package:zanzibarr/src/rust/api/health.dart';
 import 'package:zanzibarr/src/rust/api/search.dart';
 import 'package:zanzibarr/src/rust/api/streaming.dart' show ProviderConfigDto;
@@ -49,6 +51,80 @@ class _FakeProviderStore extends ProviderSettingsStore {
 
   @override
   Future<ProviderSettings> load() async => settings;
+
+  @override
+  Future<List<ProviderProfile>> loadProfiles() async => settings.isComplete
+      ? [
+          ProviderProfile(
+            id: 'default',
+            host: settings.host,
+            port: settings.port,
+            username: settings.username,
+            password: settings.password,
+            maxConnections: settings.maxConnections,
+          ),
+        ]
+      : const [];
+
+  @override
+  Future<String?> activeProfileId() async =>
+      settings.isComplete ? 'default' : null;
+}
+
+class _MutableIndexerProfilesStore extends IndexerSettingsStore {
+  _MutableIndexerProfilesStore(this.profiles);
+
+  List<IndexerProfile> profiles;
+
+  @override
+  Future<List<IndexerProfile>> loadProfiles() async => List.of(profiles);
+}
+
+class _ProviderProfilesStore extends ProviderSettingsStore {
+  _ProviderProfilesStore(this.profiles, {this.activeId});
+
+  final List<ProviderProfile> profiles;
+  String? activeId;
+
+  @override
+  Future<List<ProviderProfile>> loadProfiles() async => profiles;
+
+  @override
+  Future<String?> activeProfileId() async =>
+      activeId ?? (profiles.isEmpty ? null : profiles.first.id);
+
+  @override
+  Future<ProviderSettings> load() async {
+    if (profiles.isEmpty) return const ProviderSettings();
+    final id = await activeProfileId();
+    return profiles
+        .firstWhere((profile) => profile.id == id, orElse: () => profiles.first)
+        .settings;
+  }
+}
+
+const _secureChannel = MethodChannel(
+  'plugins.it_nomads.com/flutter_secure_storage',
+);
+final _secureMemory = <String, String>{};
+
+void _mockSecureStorage() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_secureChannel, (call) async {
+        final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
+        final key = args['key'] as String?;
+        switch (call.method) {
+          case 'read':
+            return _secureMemory[key];
+          case 'write':
+            _secureMemory[key!] = args['value'] as String;
+            return null;
+          case 'delete':
+            _secureMemory.remove(key);
+            return null;
+        }
+        return null;
+      });
 }
 
 final _completeStore = _FakeIndexerStore(
@@ -71,7 +147,9 @@ SearchItemDto _movieItem() => SearchItemDto(
   nzbUrl: 'https://indexer.example/getnzb/1',
   sizeBytes: BigInt.from(6979321856), // 6,5 GB
   publishedEpochSecs:
-      DateTime.now().subtract(const Duration(days: 10)).millisecondsSinceEpoch ~/
+      DateTime.now()
+          .subtract(const Duration(days: 10))
+          .millisecondsSinceEpoch ~/
       1000,
   badges: const ['2160p', 'HEVC', 'DV'],
   mediaKind: 'movie',
@@ -90,6 +168,37 @@ SearchItemDto _tvItem() => SearchItemDto(
   episode: 2,
 );
 
+SearchItemDto _rarItem([int suffix = 0]) => SearchItemDto(
+  title: 'Rar.Set.$suffix.1080p.WEB-GRP',
+  source: 'indexer',
+  sourceId: 'default',
+  nzbUrl: 'https://indexer.example/getnzb/rar/$suffix',
+  sizeBytes: BigInt.from(734003200),
+  badges: const ['1080p'],
+  mediaKind: 'movie',
+);
+
+Future<SearchPreferencesStore> _searchPreferences(bool enabled) async {
+  final store = SearchPreferencesStore();
+  await store.saveHideRarResults(enabled);
+  return store;
+}
+
+NzbHealthDto _goodHealth() => NzbHealthDto(
+  status: 'good',
+  sampledArticles: 1,
+  missingArticles: 0,
+  erroredSamples: 0,
+  estimatedMissingArticles: BigInt.zero,
+  targetArticleCount: BigInt.one,
+  targetFileCount: 1,
+  archiveVolumes: 0,
+  volumeGaps: 0,
+  headMissing: false,
+  par2Present: false,
+  par2RecoveryBlocks: 0,
+);
+
 /// Sabit iki sonuç döndüren sahte arama.
 Future<SearchPageDto> _fakeSearch({
   List<IndexerConfigDto>? indexers,
@@ -97,8 +206,8 @@ Future<SearchPageDto> _fakeSearch({
   required String query,
   required int limit,
   required int offset,
-}) async => SearchPageDto(total: BigInt.from(2), items: [_movieItem(), _tvItem()]);
-
+}) async =>
+    SearchPageDto(total: BigInt.from(2), items: [_movieItem(), _tvItem()]);
 
 /// Sağlayıcı Easynews olduğunda web araması bu kimliklerle açılır.
 final _easynewsProviderStore = _FakeProviderStore(
@@ -128,6 +237,34 @@ Future<SearchPageDto> _fakeEasynewsSearch({
   required int offset,
 }) async => SearchPageDto(total: BigInt.from(1), items: [_easynewsItem()]);
 
+/// In-memory saved-result store for widget tests. The real secure-storage
+/// serialization and cross-instance write lock have dedicated unit tests.
+class _FakeSavedResultsStore extends SavedSearchResultsStore {
+  final records = <SavedSearchResult>[];
+
+  @override
+  Future<List<SavedSearchResult>> load() async => List.of(records);
+
+  @override
+  Future<void> save(SearchItemDto item, {String providerProfileId = ''}) async {
+    final result = SavedSearchResult(
+      item: item,
+      providerProfileId: providerProfileId,
+    );
+    records
+      ..removeWhere((existing) => existing.identity == result.identity)
+      ..insert(0, result);
+    if (records.length > SavedSearchResultsStore.maxEntries) {
+      records.removeRange(SavedSearchResultsStore.maxEntries, records.length);
+    }
+  }
+
+  @override
+  Future<void> remove(SearchItemDto item) async {
+    final identity = '${item.source}|${item.sourceId}|${item.nzbUrl}';
+    records.removeWhere((result) => result.identity == identity);
+  }
+}
 
 /// Bellek ici arama gecmisi; ekran testlerinde gercek depo yerine gecer.
 class _FakeHistoryStore extends SearchHistoryStore {
@@ -170,7 +307,23 @@ Future<void> _enterQueryAndSearch(WidgetTester tester, String query) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _enterQueryAndSearchWithoutSettle(
+  WidgetTester tester,
+  String query,
+) async {
+  await tester.enterText(find.byType(TextField), query);
+  await tester.tap(find.widgetWithIcon(IconButton, Icons.search_rounded));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    _secureMemory.clear();
+    _mockSecureStorage();
+  });
   testWidgets('Arama sonuçları rozet, boyut, yaş ve toplam ile listeleniyor', (
     tester,
   ) async {
@@ -187,10 +340,7 @@ void main() {
 
     await _enterQueryAndSearch(tester, 'film');
 
-    expect(
-      find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'),
-      findsOneWidget,
-    );
+    expect(find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'), findsOneWidget);
     expect(find.text('Bir.Dizi.S01E02.1080p.WEB-GRP'), findsOneWidget);
     expect(find.text('2160p'), findsOneWidget);
     expect(find.text('HEVC'), findsOneWidget);
@@ -202,38 +352,39 @@ void main() {
     expect(find.text('2 sonuç'), findsOneWidget);
   });
 
-  testWidgets('Öğeye dokununca downloadFn çağrılır ve onDownloaded tetiklenir', (
-    tester,
-  ) async {
-    IndexerConfigDto? usedConfig;
-    String? usedUrl;
-    String? usedName;
-    String? downloadedPath;
-    await tester.pumpWithL10n(
-      SearchScreen(
-        store: _completeStore,
-        searchFn: _fakeSearch,
-        downloadFn: (config, nzbUrl, suggestedName) async {
-          usedConfig = config;
-          usedUrl = nzbUrl;
-          usedName = suggestedName;
-          return '/tmp/indirilen.nzb';
-        },
-        onDownloaded: (path) => downloadedPath = path,
-      ),
-    );
-    await tester.pumpAndSettle();
-    await _enterQueryAndSearch(tester, 'film');
+  testWidgets(
+    'Öğeye dokununca downloadFn çağrılır ve onDownloaded tetiklenir',
+    (tester) async {
+      IndexerConfigDto? usedConfig;
+      String? usedUrl;
+      String? usedName;
+      String? downloadedPath;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          searchFn: _fakeSearch,
+          downloadFn: (config, nzbUrl, suggestedName) async {
+            usedConfig = config;
+            usedUrl = nzbUrl;
+            usedName = suggestedName;
+            return '/tmp/indirilen.nzb';
+          },
+          onDownloaded: (path) => downloadedPath = path,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
 
-    await tester.tap(find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'));
+      await tester.pumpAndSettle();
 
-    expect(usedConfig?.baseUrl, 'https://indexer.example');
-    expect(usedConfig?.apiKey, 'anahtar');
-    expect(usedUrl, 'https://indexer.example/getnzb/1');
-    expect(usedName, 'Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP');
-    expect(downloadedPath, '/tmp/indirilen.nzb');
-  });
+      expect(usedConfig?.baseUrl, 'https://indexer.example');
+      expect(usedConfig?.apiKey, 'anahtar');
+      expect(usedUrl, 'https://indexer.example/getnzb/1');
+      expect(usedName, 'Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP');
+      expect(downloadedPath, '/tmp/indirilen.nzb');
+    },
+  );
 
   testWidgets('Sağ tık yeni sekme indirme akışını çalıştırır', (tester) async {
     PlaybackTabsCoordinator.enable();
@@ -277,18 +428,21 @@ void main() {
     await tester.tap(find.text('Bir.Dizi.S01E02.1080p.WEB-GRP'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('NZB indirilemedi: Exception: disk dolu'),
-      findsOneWidget,
-    );
+    expect(find.text('NZB indirilemedi: Exception: disk dolu'), findsOneWidget);
   });
 
   testWidgets('Arama hatası yeniden deneme görünümüne düşer', (tester) async {
     await tester.pumpWithL10n(
       SearchScreen(
         store: _completeStore,
-        searchFn: ({indexers, easynews, required query, required limit, required offset}) async =>
-            throw Exception('Indexer yanıt vermiyor'),
+        searchFn:
+            ({
+              indexers,
+              easynews,
+              required query,
+              required limit,
+              required offset,
+            }) async => throw Exception('Indexer yanıt vermiyor'),
       ),
     );
     await tester.pumpAndSettle();
@@ -302,8 +456,14 @@ void main() {
     await tester.pumpWithL10n(
       SearchScreen(
         store: _completeStore,
-        searchFn: ({indexers, easynews, required query, required limit, required offset}) async =>
-            SearchPageDto(total: BigInt.zero, items: const []),
+        searchFn:
+            ({
+              indexers,
+              easynews,
+              required query,
+              required limit,
+              required offset,
+            }) async => SearchPageDto(total: BigInt.zero, items: const []),
       ),
     );
     await tester.pumpAndSettle();
@@ -340,8 +500,9 @@ void main() {
       sampledArticles: sampled,
       missingArticles: missing,
       erroredSamples: 0,
-      estimatedMissingArticles:
-          missing > 0 ? BigInt.from(missing * 2) : BigInt.zero,
+      estimatedMissingArticles: missing > 0
+          ? BigInt.from(missing * 2)
+          : BigInt.zero,
       targetArticleCount: BigInt.from(6),
       targetFileCount: 1,
       archiveVolumes: 0,
@@ -372,7 +533,9 @@ void main() {
           searchFn: _fakeSearch,
           providerStore: _completeProviderStore,
           downloadFn: (config, nzbUrl, suggestedName) async =>
-              nzbUrl.contains('getnzb/1') ? '/tmp/bir-film.nzb' : '/tmp/bir-dizi.nzb',
+              nzbUrl.contains('getnzb/1')
+              ? '/tmp/bir-film.nzb'
+              : '/tmp/bir-dizi.nzb',
           healthFn: (config, nzbPath) async {
             healthConfig ??= config;
             return nzbPath.contains('bir-film')
@@ -431,7 +594,9 @@ void main() {
       );
     });
 
-    testWidgets('denetim sırasında spinner, bitince rozet gelir', (tester) async {
+    testWidgets('denetim sırasında spinner, bitince rozet gelir', (
+      tester,
+    ) async {
       final gate = Completer<void>();
       var healthCalls = 0;
       await tester.pumpWithL10n(
@@ -576,51 +741,52 @@ void main() {
       expect(healthCalls, 1, reason: 'ikinci sonuç için yeni denetim başlamaz');
     });
 
-    testWidgets('düşük bellek sağlık taramasını ilk 10 birleşik sonuçla sınırlar', (
-      tester,
-    ) async {
-      var healthCalls = 0;
-      final items = List.generate(
-        12,
-        (index) => SearchItemDto(
-          title: 'Film.$index.2024.1080p.WEB-GRP',
-          source: 'indexer',
-          sourceId: 'default',
-          nzbUrl: 'https://indexer.example/getnzb/$index',
-          sizeBytes: BigInt.from(1000),
-          badges: const ['1080p'],
-          mediaKind: 'movie',
-        ),
-      );
-      await tester.pumpWithL10n(
-        SearchScreen(
-          store: _completeStore,
-          searchFn:
-              ({
-                indexers,
-                easynews,
-                required query,
-                required limit,
-                required offset,
-              }) async => SearchPageDto(
-                total: BigInt.from(items.length),
-                items: items,
-              ),
-          providerStore: _completeProviderStore,
-          downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/a.nzb',
-          healthFn: (config, nzbPath) async {
-            healthCalls++;
-            return healthReport('good');
-          },
-          uiPreferences: turkishUiPreferences()
-            ..playbackDefaults = const PlaybackDefaults(lowMemory: true),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await _enterQueryAndSearch(tester, 'film');
+    testWidgets(
+      'düşük bellek sağlık taramasını ilk 10 birleşik sonuçla sınırlar',
+      (tester) async {
+        var healthCalls = 0;
+        final items = List.generate(
+          12,
+          (index) => SearchItemDto(
+            title: 'Film.$index.2024.1080p.WEB-GRP',
+            source: 'indexer',
+            sourceId: 'default',
+            nzbUrl: 'https://indexer.example/getnzb/$index',
+            sizeBytes: BigInt.from(1000),
+            badges: const ['1080p'],
+            mediaKind: 'movie',
+          ),
+        );
+        await tester.pumpWithL10n(
+          SearchScreen(
+            store: _completeStore,
+            searchFn:
+                ({
+                  indexers,
+                  easynews,
+                  required query,
+                  required limit,
+                  required offset,
+                }) async => SearchPageDto(
+                  total: BigInt.from(items.length),
+                  items: items,
+                ),
+            providerStore: _completeProviderStore,
+            downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/a.nzb',
+            healthFn: (config, nzbPath) async {
+              healthCalls++;
+              return healthReport('good');
+            },
+            uiPreferences: turkishUiPreferences()
+              ..playbackDefaults = const PlaybackDefaults(lowMemory: true),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _enterQueryAndSearch(tester, 'film');
 
-      expect(healthCalls, 10);
-    });
+        expect(healthCalls, 10);
+      },
+    );
 
     testWidgets('yeni arama gecikmiş eski denetimi geçersiz kılar', (
       tester,
@@ -676,23 +842,24 @@ void main() {
         SearchScreen(
           store: _completeStore,
           providerStore: _easynewsProviderStore,
-          searchFn: ({
-            indexers,
-            easynews,
-            required query,
-            required limit,
-            required offset,
-          }) async {
-            gotIndexers = indexers;
-            gotEasynews = easynews;
-            return _fakeSearch(
-              indexers: indexers,
-              easynews: easynews,
-              query: query,
-              limit: limit,
-              offset: offset,
-            );
-          },
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async {
+                gotIndexers = indexers;
+                gotEasynews = easynews;
+                return _fakeSearch(
+                  indexers: indexers,
+                  easynews: easynews,
+                  query: query,
+                  limit: limit,
+                  offset: offset,
+                );
+              },
           // Örnek kontrol taraması NZB indireceği için sahte yol enjekte
           // edilir (gerçek FRB köprüsü test ortamında asılı kalır).
           downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/a.nzb',
@@ -714,22 +881,23 @@ void main() {
         SearchScreen(
           store: _completeStore,
           providerStore: _completeProviderStore,
-          searchFn: ({
-            indexers,
-            easynews,
-            required query,
-            required limit,
-            required offset,
-          }) async {
-            gotEasynews = easynews;
-            return _fakeEasynewsSearch(
-              indexers: indexers,
-              easynews: easynews,
-              query: query,
-              limit: limit,
-              offset: offset,
-            );
-          },
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async {
+                gotEasynews = easynews;
+                return _fakeEasynewsSearch(
+                  indexers: indexers,
+                  easynews: easynews,
+                  query: query,
+                  limit: limit,
+                  offset: offset,
+                );
+              },
         ),
       );
       await tester.pumpAndSettle();
@@ -738,28 +906,31 @@ void main() {
       expect(gotEasynews, isNull);
     });
 
-    testWidgets('indexer yoksa Easynews tek basina arama yapar', (tester) async {
+    testWidgets('indexer yoksa Easynews tek basina arama yapar', (
+      tester,
+    ) async {
       List<IndexerConfigDto>? gotIndexers;
       await tester.pumpWithL10n(
         SearchScreen(
           store: _FakeIndexerStore(const IndexerSettings()),
           providerStore: _easynewsProviderStore,
-          searchFn: ({
-            indexers,
-            easynews,
-            required query,
-            required limit,
-            required offset,
-          }) async {
-            gotIndexers = indexers;
-            return _fakeEasynewsSearch(
-              indexers: indexers,
-              easynews: easynews,
-              query: query,
-              limit: limit,
-              offset: offset,
-            );
-          },
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async {
+                gotIndexers = indexers;
+                return _fakeEasynewsSearch(
+                  indexers: indexers,
+                  easynews: easynews,
+                  query: query,
+                  limit: limit,
+                  offset: offset,
+                );
+              },
           easynewsDownloadFn: (config, nzbUrl, suggestedName) async =>
               '/tmp/easynews.nzb',
           onDownloaded: (_) {},
@@ -825,22 +996,23 @@ void main() {
       await tester.pumpWithL10n(
         SearchScreen(
           store: _completeStore,
-          searchFn: ({
-            indexers,
-            easynews,
-            required query,
-            required limit,
-            required offset,
-          }) async {
-            searchedQuery = query;
-            return _fakeSearch(
-              indexers: indexers,
-              easynews: easynews,
-              query: query,
-              limit: limit,
-              offset: offset,
-            );
-          },
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async {
+                searchedQuery = query;
+                return _fakeSearch(
+                  indexers: indexers,
+                  easynews: easynews,
+                  query: query,
+                  limit: limit,
+                  offset: offset,
+                );
+              },
           historyStore: history,
         ),
       );
@@ -860,7 +1032,10 @@ void main() {
       await tester.tap(find.text('kayitli dizi'));
       await tester.pumpAndSettle();
       expect(searchedQuery, 'kayitli dizi');
-      expect(find.byType(TextField).evaluate().first.widget as TextField, isNotNull);
+      expect(
+        find.byType(TextField).evaluate().first.widget as TextField,
+        isNotNull,
+      );
     });
 
     testWidgets('arama yapilinca sorgu gecmise kaydedilir', (tester) async {
@@ -935,6 +1110,686 @@ void main() {
         find.text("Indexer'ınızda aramak için bir sürüm adı yazın."),
         findsOneWidget,
       );
+    });
+  });
+
+  group('RAR sonuç filtrelemesi', () {
+    testWidgets('NZB içeriğindeki RAR gizlenir, 7z/video görünür kalır', (
+      tester,
+    ) async {
+      final preferences = await _searchPreferences(true);
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async =>
+                  SearchPageDto(items: [_movieItem(), _rarItem(), _tvItem()]),
+          downloadFn: (config, nzbUrl, suggestedName) async =>
+              suggestedName.contains('Rar.Set')
+              ? '/tmp/rar.nzb'
+              : '/tmp/video.nzb',
+          nzbContainsRarFn: (path) async => path == '/tmp/rar.nzb',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+
+      expect(find.text(_movieItem().title), findsOneWidget);
+      expect(find.text(_tvItem().title), findsOneWidget);
+      expect(find.text(_rarItem().title), findsNothing);
+    });
+
+    testWidgets('düşük bellekte RAR taraması 10 sonuçla sınırlanmaz', (
+      tester,
+    ) async {
+      final preferences = await _searchPreferences(true);
+      final uiPreferences = turkishUiPreferences()
+        ..playbackDefaults = const PlaybackDefaults(lowMemory: true);
+      final items = [for (var i = 0; i < 11; i++) _movieItem(), _rarItem(11)];
+      var healthChecks = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _completeProviderStore,
+          uiPreferences: uiPreferences,
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async => SearchPageDto(items: items),
+          downloadFn: (config, nzbUrl, suggestedName) async =>
+              suggestedName.contains('Rar.Set')
+              ? '/tmp/rar.nzb'
+              : '/tmp/video.nzb',
+          nzbContainsRarFn: (path) async => path == '/tmp/rar.nzb',
+          healthFn: (config, path) async {
+            healthChecks++;
+            return _goodHealth();
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+
+      expect(find.text(_rarItem(11).title), findsNothing);
+      expect(healthChecks, lessThanOrEqualTo(10));
+    });
+
+    testWidgets('sağlayıcı yokken de RAR filtresi NZB indirir', (tester) async {
+      final preferences = await _searchPreferences(true);
+      var healthChecks = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _FakeProviderStore(const ProviderSettings()),
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async => SearchPageDto(items: [_movieItem(), _rarItem()]),
+          downloadFn: (config, nzbUrl, suggestedName) async =>
+              suggestedName.contains('Rar.Set')
+              ? '/tmp/rar.nzb'
+              : '/tmp/video.nzb',
+          nzbContainsRarFn: (path) async => path == '/tmp/rar.nzb',
+          healthFn: (config, path) async {
+            healthChecks++;
+            return _goodHealth();
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+
+      expect(healthChecks, 0);
+      expect(find.text(_rarItem().title), findsNothing);
+      expect(find.text(_movieItem().title), findsOneWidget);
+    });
+
+    testWidgets('tarama bitmeden dokunulan RAR oynatılmaz', (tester) async {
+      final preferences = await _searchPreferences(true);
+      final first = Completer<bool>();
+      final second = Completer<bool>();
+      var calls = 0;
+      String? playedPath;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async => SearchPageDto(items: [_rarItem(1)]),
+          downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/rar.nzb',
+          nzbContainsRarFn: (path) {
+            calls++;
+            return (calls == 1 ? first : second).future;
+          },
+          onDownloaded: (path) => playedPath = path,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+      await tester.tap(find.text(_rarItem(1).title));
+      second.complete(true);
+      first.complete(true);
+      await tester.pumpAndSettle();
+
+      expect(calls, greaterThanOrEqualTo(2));
+      expect(playedPath, isNull);
+      expect(find.text(_rarItem(1).title), findsNothing);
+    });
+
+    testWidgets('RAR ayrıştırma hatasında sonuç görünür kalır', (tester) async {
+      final preferences = await _searchPreferences(true);
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          searchPreferencesStore: preferences,
+          searchFn: _fakeSearch,
+          downloadFn: (config, nzbUrl, suggestedName) async =>
+              '/tmp/broken.nzb',
+          nzbContainsRarFn: (path) async => throw StateError('broken NZB'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+      expect(find.text(_movieItem().title), findsOneWidget);
+    });
+
+    testWidgets('iki sağlık hatası sonraki RAR taramasını durdurmaz', (
+      tester,
+    ) async {
+      final preferences = await _searchPreferences(true);
+      var healthChecks = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _completeProviderStore,
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async =>
+                  SearchPageDto(items: [_movieItem(), _tvItem(), _rarItem(2)]),
+          downloadFn: (config, nzbUrl, suggestedName) async =>
+              suggestedName.contains('Rar.Set')
+              ? '/tmp/rar.nzb'
+              : '/tmp/${suggestedName.contains('Dizi') ? 'dizi' : 'film'}.nzb',
+          nzbContainsRarFn: (path) async => path == '/tmp/rar.nzb',
+          healthFn: (config, path) async {
+            healthChecks++;
+            throw StateError('provider offline');
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+
+      expect(healthChecks, 2);
+      expect(find.text(_rarItem(2).title), findsNothing);
+      expect(find.text(_movieItem().title), findsOneWidget);
+      expect(find.text(_tvItem().title), findsOneWidget);
+    });
+
+    testWidgets('Easynews RAR sonucu dokunma yarışında da oynatılmaz', (
+      tester,
+    ) async {
+      final preferences = await _searchPreferences(true);
+      final first = Completer<bool>();
+      final second = Completer<bool>();
+      var calls = 0;
+      String? playedPath;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _FakeIndexerStore(const IndexerSettings()),
+          providerStore: _easynewsProviderStore,
+          searchPreferencesStore: preferences,
+          searchFn: _fakeEasynewsSearch,
+          easynewsDownloadFn: (config, nzbUrl, suggestedName) async =>
+              '/tmp/easynews-rar.nzb',
+          nzbContainsRarFn: (path) {
+            calls++;
+            return (calls == 1 ? first : second).future;
+          },
+          healthFn: (config, path) async => _goodHealth(),
+          onDownloaded: (path) => playedPath = path,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+      await tester.tap(find.text(_easynewsItem().title));
+      second.complete(true);
+      first.complete(true);
+      await tester.pumpAndSettle();
+
+      expect(calls, greaterThanOrEqualTo(2));
+      expect(playedPath, isNull);
+      expect(find.text(_easynewsItem().title), findsNothing);
+    });
+
+    testWidgets('RAR hatası eski aramada ek indirme veya spinner bırakmaz', (
+      tester,
+    ) async {
+      final preferences = await _searchPreferences(true);
+      final classificationStarted = Completer<void>();
+      final finishClassification = Completer<void>();
+      var oldResultDownloads = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _completeProviderStore,
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async => SearchPageDto(
+                items: query == 'eski'
+                    ? [_movieItem(), _tvItem()]
+                    : [_tvItem()],
+              ),
+          downloadFn: (config, nzbUrl, suggestedName) async {
+            if (suggestedName == _movieItem().title) oldResultDownloads++;
+            return suggestedName == _movieItem().title
+                ? '/tmp/eski-film.nzb'
+                : '/tmp/yeni-dizi.nzb';
+          },
+          nzbContainsRarFn: (path) async {
+            if (path == '/tmp/eski-film.nzb') {
+              if (!classificationStarted.isCompleted) {
+                classificationStarted.complete();
+              }
+              await finishClassification.future;
+              throw StateError('stale broken NZB');
+            }
+            return false;
+          },
+          healthFn: (config, path) async => _goodHealth(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'eski');
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.search_rounded));
+      await tester.pump();
+      await classificationStarted.future;
+
+      await _enterQueryAndSearch(tester, 'yeni');
+      expect(find.text('İyi'), findsOneWidget);
+      finishClassification.complete();
+      await tester.pumpAndSettle();
+
+      expect(oldResultDownloads, 1);
+      expect(find.text('İyi'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('gecikmeli eski RAR kontrolü yeni sonucu gizleyemez', (
+      tester,
+    ) async {
+      final preferences = await _searchPreferences(true);
+      final classificationStarted = Completer<void>();
+      final finishClassification = Completer<void>();
+      String? playedPath;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _FakeProviderStore(const ProviderSettings()),
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async => SearchPageDto(
+                items: query == 'eski' ? [_movieItem()] : [_tvItem()],
+              ),
+          downloadFn: (config, nzbUrl, suggestedName) async =>
+              suggestedName == _movieItem().title
+              ? '/tmp/eski.nzb'
+              : '/tmp/yeni.nzb',
+          nzbContainsRarFn: (path) async {
+            if (path == '/tmp/eski.nzb') {
+              if (!classificationStarted.isCompleted) {
+                classificationStarted.complete();
+              }
+              await finishClassification.future;
+              return true;
+            }
+            return false;
+          },
+          onDownloaded: (path) => playedPath = path,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'eski');
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.search_rounded));
+      await tester.pump();
+      await classificationStarted.future;
+      await tester.tap(find.text(_movieItem().title));
+      await tester.pump();
+
+      await _enterQueryAndSearchWithoutSettle(tester, 'yeni');
+      finishClassification.complete();
+      await tester.pumpAndSettle();
+
+      expect(playedPath, isNull);
+      expect(find.text(_tvItem().title), findsOneWidget);
+    });
+
+    testWidgets('gecikmeli eski RAR kontrolü yeni aramadan sonra oynatmaz', (
+      tester,
+    ) async {
+      final preferences = await _searchPreferences(true);
+      final classificationStarted = Completer<void>();
+      final finishClassification = Completer<void>();
+      String? playedPath;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _FakeProviderStore(const ProviderSettings()),
+          searchPreferencesStore: preferences,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async => SearchPageDto(
+                items: query == 'eski' ? [_movieItem()] : [_tvItem()],
+              ),
+          downloadFn: (config, nzbUrl, suggestedName) async =>
+              suggestedName == _movieItem().title
+              ? '/tmp/eski.nzb'
+              : '/tmp/yeni.nzb',
+          nzbContainsRarFn: (path) async {
+            if (path == '/tmp/eski.nzb') {
+              if (!classificationStarted.isCompleted) {
+                classificationStarted.complete();
+              }
+              await finishClassification.future;
+            }
+            return false;
+          },
+          onDownloaded: (path) => playedPath = path,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'eski');
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.search_rounded));
+      await tester.pump();
+      await classificationStarted.future;
+      await tester.tap(find.text(_movieItem().title));
+      await tester.pump();
+
+      await _enterQueryAndSearchWithoutSettle(tester, 'yeni');
+      finishClassification.complete();
+      await tester.pumpAndSettle();
+
+      expect(playedPath, isNull);
+      expect(find.text(_tvItem().title), findsOneWidget);
+    });
+  });
+
+  group('Kayıtlı arama sonuçları', () {
+    testWidgets('sonuç kaydedilir, ayrı görünümde açılır ve kaldırılır', (
+      tester,
+    ) async {
+      final savedStore = _FakeSavedResultsStore();
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          searchFn: _fakeSearch,
+          savedResultsStore: savedStore,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+
+      await tester.tap(find.byTooltip('Arama sonucunu kaydet').first);
+      await tester.pumpAndSettle();
+      expect(await savedStore.isSaved(_movieItem()), isTrue);
+
+      await tester.tap(find.byTooltip('Kayıtlı arama sonuçları'));
+      await tester.pumpAndSettle();
+      expect(find.text(_movieItem().title), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Kayıtlı sonucu kaldır'));
+      await tester.pumpAndSettle();
+      expect(await savedStore.isSaved(_movieItem()), isFalse);
+      expect(find.textContaining('Henüz kayıtlı sonuç yok'), findsOneWidget);
+    });
+
+    testWidgets('kayıtlı sonuç özgün profille açılır', (tester) async {
+      final savedStore = _FakeSavedResultsStore();
+      await savedStore.save(_movieItem());
+      String? playedPath;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          savedResultsStore: savedStore,
+          downloadFn: (config, nzbUrl, suggestedName) async {
+            expect(config.id, 'default');
+            return '/tmp/saved-result.nzb';
+          },
+          onDownloaded: (path) => playedPath = path,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Kayıtlı arama sonuçları'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_movieItem().title));
+      await tester.pumpAndSettle();
+      expect(playedPath, '/tmp/saved-result.nzb');
+    });
+
+    testWidgets('silinen indexer profili başka hesaba yönlendirilmez', (
+      tester,
+    ) async {
+      final savedStore = _FakeSavedResultsStore();
+      await savedStore.save(_movieItem());
+      var downloads = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _FakeIndexerStore(const IndexerSettings()),
+          savedResultsStore: savedStore,
+          downloadFn: (config, nzbUrl, suggestedName) async {
+            downloads++;
+            return '/tmp/should-not-open.nzb';
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Kayıtlı arama sonuçları'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_movieItem().title));
+      await tester.pumpAndSettle();
+      expect(downloads, 0);
+      expect(
+        find.textContaining('Özgün indexer profili artık yok'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('silinen Easynews profili başka hesaba yönlendirilmez', (
+      tester,
+    ) async {
+      final savedStore = _FakeSavedResultsStore();
+      await savedStore.save(
+        _easynewsItem(),
+        providerProfileId: 'deleted-provider',
+      );
+      var downloads = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _ProviderProfilesStore(const []),
+          savedResultsStore: savedStore,
+          easynewsDownloadFn: (config, nzbUrl, suggestedName) async {
+            downloads++;
+            return '/tmp/should-not-open.nzb';
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Kayıtlı arama sonuçları'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_easynewsItem().title));
+      await tester.pumpAndSettle();
+      expect(downloads, 0);
+      expect(
+        find.textContaining('Özgün Easynews sağlayıcı profili artık yok'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('önbellekteki NZB silinen indexer profilini atlatamaz', (
+      tester,
+    ) async {
+      final indexerStore = _MutableIndexerProfilesStore(const [
+        IndexerProfile(
+          id: 'default',
+          baseUrl: 'https://indexer.example',
+          apiKey: 'anahtar',
+        ),
+      ]);
+      final savedStore = _FakeSavedResultsStore();
+      var downloads = 0;
+      var played = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: indexerStore,
+          providerStore: _completeProviderStore,
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) async => SearchPageDto(items: [_movieItem()]),
+          savedResultsStore: savedStore,
+          downloadFn: (config, nzbUrl, suggestedName) async {
+            downloads++;
+            return '/tmp/cached-indexer.nzb';
+          },
+          healthFn: (config, path) async => _goodHealth(),
+          onDownloaded: (_) => played++,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+      await tester.tap(find.byTooltip('Arama sonucunu kaydet'));
+      await tester.pumpAndSettle();
+      expect(downloads, 1);
+
+      indexerStore.profiles = const [];
+      await tester.tap(find.byTooltip('Kayıtlı arama sonuçları'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_movieItem().title));
+      await tester.pumpAndSettle();
+
+      expect(played, 0);
+      expect(downloads, 1);
+      expect(
+        find.textContaining('Özgün indexer profili artık yok'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('önbellekteki NZB silinen Easynews profilini atlatamaz', (
+      tester,
+    ) async {
+      final profiles = <ProviderProfile>[
+        const ProviderProfile(
+          id: 'provider-a',
+          host: 'secure-eu.news.easynews.com',
+          username: 'account-a',
+          password: 'TESTPASS123',
+        ),
+      ];
+      final providerStore = _ProviderProfilesStore(
+        profiles,
+        activeId: 'provider-a',
+      );
+      final savedStore = _FakeSavedResultsStore();
+      var downloads = 0;
+      var played = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _FakeIndexerStore(const IndexerSettings()),
+          providerStore: providerStore,
+          searchFn: _fakeEasynewsSearch,
+          savedResultsStore: savedStore,
+          easynewsDownloadFn: (config, nzbUrl, suggestedName) async {
+            downloads++;
+            return '/tmp/cached-easynews.nzb';
+          },
+          healthFn: (config, path) async => _goodHealth(),
+          onDownloaded: (_) => played++,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+      await tester.tap(find.byTooltip('Arama sonucunu kaydet'));
+      await tester.pumpAndSettle();
+      expect(downloads, 1);
+
+      profiles.clear();
+      await tester.tap(find.byTooltip('Kayıtlı arama sonuçları'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_easynewsItem().title));
+      await tester.pumpAndSettle();
+
+      expect(played, 0);
+      expect(downloads, 1);
+      expect(
+        find.textContaining('Özgün Easynews sağlayıcı profili artık yok'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Easynews kaydı arama anındaki profille açılır', (
+      tester,
+    ) async {
+      final providerStore = _ProviderProfilesStore(const [
+        ProviderProfile(
+          id: 'provider-a',
+          host: 'secure-eu.news.easynews.com',
+          username: 'account-a',
+          password: 'TESTPASS123',
+        ),
+        ProviderProfile(
+          id: 'provider-b',
+          host: 'secure-us.news.easynews.com',
+          username: 'account-b',
+          password: 'TESTPASS123',
+        ),
+      ], activeId: 'provider-a');
+      final savedStore = _FakeSavedResultsStore();
+      final downloadAccounts = <String>[];
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _FakeIndexerStore(const IndexerSettings()),
+          providerStore: providerStore,
+          searchFn: _fakeEasynewsSearch,
+          savedResultsStore: savedStore,
+          easynewsDownloadFn: (config, nzbUrl, suggestedName) async {
+            downloadAccounts.add(config.username);
+            return '/tmp/original-account.nzb';
+          },
+          healthFn: (config, path) async => throw StateError('offline'),
+          onDownloaded: (_) {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _enterQueryAndSearch(tester, 'film');
+
+      // The old result set remains visible after the active account changes.
+      providerStore.activeId = 'provider-b';
+      await tester.tap(find.byTooltip('Arama sonucunu kaydet'));
+      await tester.pumpAndSettle();
+      expect((await savedStore.load()).single.providerProfileId, 'provider-a');
+
+      // Clear transient NZB paths so reopening must resolve the saved profile.
+      await tester.tap(find.byTooltip('Temizle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Kayıtlı arama sonuçları'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_easynewsItem().title));
+      await tester.pumpAndSettle();
+
+      expect(downloadAccounts.last, 'account-a');
+      expect(downloadAccounts, isNot(contains('account-b')));
     });
   });
 }

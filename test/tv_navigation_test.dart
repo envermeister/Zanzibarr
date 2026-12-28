@@ -287,7 +287,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Sunucu adresi alanına in (dil → tema → sunucu).
-      for (var i = 0; i < 10 && _focusLabel(tester) != 'alan:news.example.com'; i++) {
+      for (var i = 0; i < 12 && _focusLabel(tester) != 'alan:news.example.com'; i++) {
         await _dpadDown(tester);
       }
       expect(_focusLabel(tester), 'alan:news.example.com');

@@ -327,6 +327,26 @@
   "settingsWebUnavailable": "Bu cihazda web ayar sunucusu çalışmıyor.",
   "settingsWebRetry": "Sunucuyu başlat",
   "settingsWebStop": "Sunucuyu durdur",
+  "settingsWebQrDescription": "Zanzibarr web ayarlarını açan QR kodu",
+  "settingsWebQrLoopbackWarning": "Kullanılabilir yerel ağ adresi bulunamadı; telefon bu ayar sayfasını QR koduyla açamaz.",
+  "externalPlayerPreferenceLabel": "Harici oynatıcı",
+  "externalPlayerInternal": "Dahili oynatıcı",
+  "externalPlayerUnavailable": "{package} (kullanılamıyor)",
+  "@externalPlayerUnavailable": {
+    "placeholders": {
+      "package": {"type": "String"}
+    }
+  },
+  "externalPlayerActive": "Harici oynatıcıda oynatılıyor. Zanzibarr akışı seek için açık kalır.",
+  "externalPlayerReopen": "Yeniden aç",
+  "savedResultsTitle": "Kayıtlı arama sonuçları",
+  "saveResultTooltip": "Arama sonucunu kaydet",
+  "removeSavedResultTooltip": "Kayıtlı sonucu kaldır",
+  "savedResultsEmpty": "Henüz kayıtlı sonuç yok. Bir sonucu buraya eklemek için kartındaki yer imi düğmesini kullan.",
+  "savedResultsSourceMissing": "Özgün indexer profili artık yok; bu kayıtlı sonuç açılamaz.",
+  "savedResultsProviderMissing": "Özgün Easynews sağlayıcı profili artık yok; bu kayıtlı sonuç açılamaz.",
+  "searchHideRarTitle": "RAR sonuçlarını gizle",
+  "searchHideRarSubtitle": "Önce küçük NZB belgesi indirilir ve RAR ciltleri içeren yayınlar gizlenir. Doğrudan videolar, 7z ve belirlenemeyen sonuçlar görünür kalır.",
   "settingsHttpSectionTitle": "HTTP istekleri",
   "settingsHttpSectionSubtitle": "Indexer, Easynews, metadata ve güncellemeler için isteğe bağlı özel User-Agent belirleyin. OpenSubtitles zorunlu kimliğini korur; NNTP etkilenmez.",
   "settingsHttpUserAgentLabel": "Özel User-Agent",

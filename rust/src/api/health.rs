@@ -15,10 +15,9 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::engine::health::{
-    classify_health, drain_stat_plan, plan_health_samples, HealthReport,
-};
+use crate::engine::health::{classify_health, drain_stat_plan, plan_health_samples, HealthReport};
 use crate::engine::nntp::{ProviderConfig, TlsNntpConnector};
+use crate::engine::nzb::{split_rar_volume_name, Nzb};
 
 use super::streaming::{read_nzb, ProviderConfigDto, RUNTIME};
 
@@ -101,9 +100,7 @@ pub fn check_nzb_health(
         // bir havuzla örnekleme yapılır. Aktif oynatma oturumuyla çakışsa
         // bile toplam eşzamanlılık sağlayıcı limitine takılmaz.
         let pool_config = ProviderConfig {
-            max_connections: provider
-                .max_connections
-                .clamp(1, HEALTH_POOL_CONNECTIONS),
+            max_connections: provider.max_connections.clamp(1, HEALTH_POOL_CONNECTIONS),
             ..provider
         };
         let pool = TlsNntpConnector::new(pool_config).into_pool();
@@ -138,8 +135,7 @@ pub fn check_nzb_health(
             }
         };
 
-        let outcomes =
-            drain_stat_plan(&plan.samples, stat, Instant::now() + HEALTH_DEADLINE).await;
+        let outcomes = drain_stat_plan(&plan.samples, stat, Instant::now() + HEALTH_DEADLINE).await;
         let report = classify_health(&plan, &outcomes);
         // Hiçbir örnek yanıt alamadıysa sağlayıcıya ulaşılamıyor demektir;
         // "her şey sağlam" gibi yanlış bir rozet üretmek yerine hata.
@@ -148,6 +144,21 @@ pub fn check_nzb_health(
         }
         Ok(report.into())
     })
+}
+
+/// Returns whether any listed NZB file is a RAR volume. This inspects only the
+/// small NZB document, never NNTP article bodies. Incomplete/broken RAR sets
+/// are still classified as RAR; obfuscated numeric sets stay undetermined.
+pub fn nzb_contains_rar(nzb_path: String) -> Result<bool, String> {
+    let nzb = read_nzb(&nzb_path)?;
+    Ok(contains_rar_volumes(&nzb))
+}
+
+fn contains_rar_volumes(nzb: &Nzb) -> bool {
+    nzb.files
+        .iter()
+        .filter_map(|file| file.filename())
+        .any(|filename| split_rar_volume_name(filename).is_some())
 }
 
 #[cfg(test)]
@@ -172,5 +183,45 @@ mod tests {
         assert_eq!(dto.status, report.status.as_str());
         assert_eq!(dto.sampled_articles, report.sampled_articles);
         assert_eq!(dto.par2_recovery_blocks, report.par2_recovery_blocks);
+    }
+
+    #[test]
+    fn rar_filtresi_yalniz_gercek_rar_ciltlerini_yakalar() {
+        for subject in [
+            "movie.rar",
+            "movie.part01.rar",
+            "movie.PART42.RAR",
+            "movie.r00",
+            "movie.R17",
+        ] {
+            let nzb = parse_nzb(&format!(
+                "<nzb><file subject='\"{subject}\" yEnc (1/1)'><segments><segment bytes=\"10\" number=\"1\">a@b</segment></segments></file></nzb>"
+            ))
+            .unwrap();
+            assert!(contains_rar_volumes(&nzb), "RAR not detected: {subject}");
+        }
+        for subject in [
+            "movie.mkv",
+            "movie.rmvb",
+            "movie.rev",
+            "movie.7z.001",
+            "hash.10",
+        ] {
+            let nzb = parse_nzb(&format!(
+                "<nzb><file subject='\"{subject}\" yEnc (1/1)'><segments><segment bytes=\"10\" number=\"1\">a@b</segment></segments></file></nzb>"
+            ))
+            .unwrap();
+            assert!(!contains_rar_volumes(&nzb), "false positive: {subject}");
+        }
+    }
+
+    #[test]
+    fn rar_filtresi_karissik_ve_eksik_setleri_de_yakalar() {
+        let nzb = parse_nzb(
+            r#"<nzb><file subject='"video.mkv" yEnc (1/1)'><segments><segment bytes="10" number="1">a@b</segment></segments></file>
+            <file subject='"movie.part09.rar" yEnc (1/1)'><segments><segment bytes="10" number="1">c@d</segment></segments></file></nzb>"#,
+        )
+        .unwrap();
+        assert!(contains_rar_volumes(&nzb));
     }
 }

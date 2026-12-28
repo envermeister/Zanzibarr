@@ -989,6 +989,60 @@ class AppLocalizationsFa extends AppLocalizations {
   String get settingsWebStop => 'Stop server';
 
   @override
+  String get settingsWebQrDescription =>
+      'QR code that opens Zanzibarr web settings';
+
+  @override
+  String get settingsWebQrLoopbackWarning =>
+      'No usable LAN address was found, so a phone cannot open this settings page from the QR code.';
+
+  @override
+  String get externalPlayerPreferenceLabel => 'External player';
+
+  @override
+  String get externalPlayerInternal => 'Built-in player';
+
+  @override
+  String externalPlayerUnavailable(String package) {
+    return '$package (unavailable)';
+  }
+
+  @override
+  String get externalPlayerActive =>
+      'Playing in the external player. The Zanzibarr stream stays open for seeking.';
+
+  @override
+  String get externalPlayerReopen => 'Open again';
+
+  @override
+  String get savedResultsTitle => 'Saved search results';
+
+  @override
+  String get saveResultTooltip => 'Save search result';
+
+  @override
+  String get removeSavedResultTooltip => 'Remove saved result';
+
+  @override
+  String get savedResultsEmpty =>
+      'No saved search results yet. Use the bookmark button on a result to save it here.';
+
+  @override
+  String get savedResultsSourceMissing =>
+      'The original indexer profile no longer exists, so this saved result cannot be opened.';
+
+  @override
+  String get savedResultsProviderMissing =>
+      'The original Easynews provider profile no longer exists, so this saved result cannot be opened.';
+
+  @override
+  String get searchHideRarTitle => 'Hide RAR results';
+
+  @override
+  String get searchHideRarSubtitle =>
+      'Downloads the small NZB document first, then hides releases containing RAR volumes. Direct videos, 7z and undetermined results stay visible.';
+
+  @override
   String get settingsHttpSectionTitle => 'HTTP requests';
 
   @override

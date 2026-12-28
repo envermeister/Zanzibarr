@@ -7,6 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'streaming.dart';
 
+// These functions are ignored because they are not marked as `pub`: `contains_rar_volumes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 /// NZB'nin oynatılabilirliğini oynatmadan önce denetler.
@@ -22,6 +23,12 @@ Future<NzbHealthDto> checkNzbHealth({
   config: config,
   nzbPath: nzbPath,
 );
+
+/// Returns whether any listed NZB file is a RAR volume. This inspects only the
+/// small NZB document, never NNTP article bodies. Incomplete/broken RAR sets
+/// are still classified as RAR; obfuscated numeric sets stay undetermined.
+Future<bool> nzbContainsRar({required String nzbPath}) =>
+    RustLib.instance.api.crateApiHealthNzbContainsRar(nzbPath: nzbPath);
 
 /// Ön kontrol rozeti: `good` | `repairable` | `risky` | `missing`.
 class NzbHealthDto {

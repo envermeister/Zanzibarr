@@ -267,6 +267,26 @@ void main() {
       expect(await store.loadPlaybackDefaults(), const PlaybackDefaults());
       expect(await store.load(path), MediaPreferences.defaults());
     });
+    test('external player package persists and stays out of title records', () async {
+      final storage = _MemoryPreferenceStorage();
+      final store = MediaPreferencesStore(storage: storage);
+      const defaults = PlaybackDefaults(
+        externalPlayerPackage: 'com.example.justplayer',
+      );
+      await store.savePlaybackDefaults(defaults);
+      expect(await store.loadPlaybackDefaults(), defaults);
+
+      final title = await store.load('/media/example.nzb');
+      expect(title.seekStepSeconds, defaults.seekStepSeconds);
+      expect(
+        storage.values[MediaPreferencesStore.globalDefaultsStorageKey],
+        contains('com.example.justplayer'),
+      );
+      expect(
+        PlaybackDefaults.fromJson(const {'externalPlayerPackage': 42}),
+        const PlaybackDefaults(),
+      );
+    });
   });
 
   group('External subtitle association (schema v2)', () {
