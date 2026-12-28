@@ -1,16 +1,18 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Zanzibarr · Ayarlar</title>
+<title>Zanzibarr · Settings</title>
 <style>
 :root { color-scheme: dark; --bg:#0d1117; --card:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --accent:#2f81f7; --ok:#3fb950; --err:#f85149; }
 * { box-sizing:border-box; }
 body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
 header { position:sticky; top:0; background:#0d1117ee; backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; gap:12px; align-items:center; }
 header h1 { font-size:16px; margin:0; font-weight:600; }
+header #status { margin-left:auto; }
+#web_locale { width:auto; flex:0 0 auto; padding:6px 8px; }
 nav { display:flex; gap:6px; padding:12px 16px 0; flex-wrap:wrap; }
 nav button { background:transparent; color:var(--dim); border:1px solid transparent; padding:8px 14px; border-radius:8px; font-size:14px; cursor:pointer; }
 nav button[aria-selected=true] { color:var(--fg); background:var(--card); border-color:var(--line); }
@@ -34,45 +36,45 @@ button.danger { background:transparent; color:var(--err); border:1px solid #f851
 .chip { display:inline-flex; gap:6px; align-items:center; background:#0d1117; border:1px solid var(--line); border-radius:999px; padding:4px 10px; margin:2px; font-size:12px; }
 .warning { color:#d29922; font-size:13px; margin:12px 16px 0; }
 button:disabled { opacity:.55; cursor:wait; }
-@media (max-width:640px) { .row,.row3 { grid-template-columns:1fr; } }
+@media (max-width:640px) { .row,.row3 { grid-template-columns:1fr; } header #status { display:none; } }
 </style>
 </head>
 <body>
-<header><h1>Zanzibarr · Ayarlar</h1><span class="hint" id="status">yükleniyor…</span></header>
+<header><h1 data-i18n="settings">Zanzibarr · Settings</h1><span class="hint" id="status" data-status="loading">Loading…</span><select id="web_locale" aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></header>
 <nav>
-  <button data-tab="providers" aria-selected="true">Sunucu hesapları</button>
-  <button data-tab="indexers">Indexer'lar</button>
+  <button data-tab="providers" aria-selected="true" data-i18n="providers">Provider accounts</button>
+  <button data-tab="indexers" data-i18n="indexers">Indexers</button>
   <button data-tab="meta">TMDB</button>
-  <button data-tab="subs">Altyazı</button>
+  <button data-tab="subs" data-i18n="subtitles">Subtitles</button>
   <button data-tab="http">HTTP</button>
-  <button data-tab="ui">Arayüz</button>
+  <button data-tab="ui" data-i18n="interface">Interface</button>
 </nav>
 <main>
-  <div class="warning">Yalnızca güvenilir yerel ağda kullan. Bu sayfa ve kaydedilen ayarlar şifrelenmemiş HTTP üzerinden taşınır.</div>
+  <div class="warning" data-i18n="trustedLan">Use only on a trusted local network. This page and saved settings travel over unencrypted HTTP.</div>
   <section id="providers" class="active">
     <div class="card">
-      <label for="activeProvider">Akışta kullanılacak NNTP hesabı</label>
+      <label for="activeProvider" data-i18n="activeProvider">NNTP account used for streaming</label>
       <select id="activeProvider"></select>
     </div>
     <div id="providerList"></div>
-    <button class="ghost" id="addProvider">+ Hesap ekle</button>
+    <button class="ghost" id="addProvider" data-i18n="addProvider">+ Add account</button>
   </section>
 
   <section id="indexers">
     <div id="indexerList"></div>
-    <button class="ghost" id="addIndexer">+ Indexer ekle</button>
+    <button class="ghost" id="addIndexer" data-i18n="addIndexer">+ Add indexer</button>
   </section>
 
   <section id="meta">
     <div class="card">
-      <h2>TMDB · katalog ve metadata</h2>
-      <label>API anahtarı <span class="hint">(v3 anahtar ya da v4 read-access token)</span></label>
-      <input id="md_tmdbApiKey" autocomplete="off" autocapitalize="off" placeholder="v3: 32 karakter · v4: eyJ…">
-      <div class="hint">Katalog ekranı, afişler ve bölüm bilgileri bu anahtarla gelir. Anahtar yoksa katalog sessiz kalır.</div>
-      <label>OMDb anahtarı <span class="hint">(opsiyonel · IMDb puanı)</span></label>
-      <input id="md_omdbApiKey" autocomplete="off" autocapitalize="off" placeholder="IMDb puanı için opsiyonel">
+      <h2 data-i18n="tmdbCatalog">TMDB · catalog and metadata</h2>
+      <label><span data-i18n="apiKey">API key</span> <span class="hint" data-i18n="apiKeyHint">(v3 key or v4 read-access token)</span></label>
+      <input id="md_tmdbApiKey" autocomplete="off" autocapitalize="off" placeholder="v3: 32 characters · v4: eyJ…">
+      <div class="hint" data-i18n="tmdbHelp">The catalog screen, posters and episode details use this key. The catalog stays quiet without a key.</div>
+      <label><span data-i18n="omdbKey">OMDb key</span> <span class="hint" data-i18n="omdbHint">(optional · IMDb rating)</span></label>
+      <input id="md_omdbApiKey" autocomplete="off" autocapitalize="off" data-i18n-placeholder="omdbPlaceholder" placeholder="Optional for IMDb ratings">
       <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
-        <input type="checkbox" id="md_enabled" style="width:auto"> <span>Metadata açık</span>
+        <input type="checkbox" id="md_enabled" style="width:auto"> <span data-i18n="metadataEnabled">Metadata enabled</span>
       </label>
     </div>
   </section>
@@ -80,31 +82,31 @@ button:disabled { opacity:.55; cursor:wait; }
   <section id="subs">
     <div class="card">
       <h2>OpenSubtitles</h2>
-      <label>API adresi</label><input id="os_baseUrl" placeholder="https://api.opensubtitles.com/api/v1">
-      <label>API anahtarı</label><input id="os_apiKey" autocomplete="off">
+      <label data-i18n="apiAddress">API address</label><input id="os_baseUrl" placeholder="https://api.opensubtitles.com/api/v1">
+      <label data-i18n="apiKey">API key</label><input id="os_apiKey" autocomplete="off">
       <div class="row">
-        <div><label>Kullanıcı adı</label><input id="os_username" autocapitalize="off"></div>
-        <div><label>Parola</label><input id="os_password" type="password" autocomplete="new-password"></div>
+        <div><label data-i18n="username">Username</label><input id="os_username" autocapitalize="off"></div>
+        <div><label data-i18n="password">Password</label><input id="os_password" type="password" autocomplete="new-password"></div>
       </div>
-      <label>Diller (virgülle)</label><input id="os_languages" placeholder="tr,en">
+      <label data-i18n="languagesCsv">Languages (comma-separated)</label><input id="os_languages" placeholder="tr,en">
     </div>
   </section>
 
   <section id="http">
     <div class="card">
-      <h2>HTTP istekleri</h2>
-      <label for="http_userAgent">Özel User-Agent (opsiyonel)</label>
-      <input id="http_userAgent" maxlength="200" autocomplete="off" autocapitalize="off" placeholder="Boş: Zanzibarr varsayılanı">
-      <div class="hint">En fazla 200 görünür ASCII karakter. Newznab/Prowlarr/Hydra, Easynews, TMDB/OMDb, katalog, afiş ve güncelleme isteklerinde kullanılır. OpenSubtitles'in zorunlu kimliği değişmez.</div>
+      <h2 data-i18n="httpRequests">HTTP requests</h2>
+      <label for="http_userAgent" data-i18n="customUserAgent">Custom User-Agent (optional)</label>
+      <input id="http_userAgent" maxlength="200" autocomplete="off" autocapitalize="off" data-i18n-placeholder="defaultUserAgent" placeholder="Blank: Zanzibarr default">
+      <div class="hint" data-i18n="userAgentHelp">Up to 200 visible ASCII characters. Used for Newznab/Prowlarr/Hydra, Easynews, TMDB/OMDb, catalog, poster and update requests. OpenSubtitles keeps its required identifier.</div>
     </div>
   </section>
 
   <section id="ui">
     <div class="card">
-      <h2>Arayüz</h2>
-      <label>Tema</label>
-      <select id="ui_themeMode"><option value="dark">Koyu</option><option value="light">Açık</option></select>
-      <label>Dil</label>
+      <h2 data-i18n="interface">Interface</h2>
+      <label data-i18n="theme">Theme</label>
+      <select id="ui_themeMode"><option value="dark" data-i18n="dark">Dark</option><option value="light" data-i18n="light">Light</option></select>
+      <label data-i18n="language">Language</label>
       <select id="ui_locale">
         <option value="en">English</option><option value="tr">Türkçe</option><option value="es">Español</option>
         <option value="de">Deutsch</option><option value="fr">Français</option><option value="pt">Português</option>
@@ -115,18 +117,66 @@ button:disabled { opacity:.55; cursor:wait; }
     </div>
   </section>
 
-  <div class="hint" style="margin-top:12px">Özel User-Agent hemen uygulanır. Tema/dil için uygulamayı, açık arama veya katalog ekranındaki hesap/indexer değişiklikleri için ilgili ekranı yeniden aç.</div>
+  <div class="hint" style="margin-top:12px" data-i18n="applyHint">Custom User-Agent applies immediately. Reopen the app for theme/language changes, or the relevant search/catalog screen after account/indexer changes.</div>
   <div class="actions">
-    <button class="primary" id="save">Kaydet</button>
-    <button class="ghost" id="reload">Yenile</button>
+    <button class="primary" id="save" data-i18n="save">Save</button>
+    <button class="ghost" id="reload" data-i18n="reload">Reload</button>
   </div>
 </main>
 <div id="toast"></div>
 
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
+const browserLocale = '__BROWSER_LOCALE__';
 const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'x-token': token, 'content-type': 'application/json' } });
+const I18N = {
+  en: {
+    settings: 'Zanzibarr · Settings', loading: 'Loading…', connected: 'Connected',
+    loadFailed: 'Settings could not be loaded', providers: 'Provider accounts',
+    indexers: 'Indexers', subtitles: 'Subtitles', interface: 'Interface',
+    trustedLan: 'Use only on a trusted local network. This page and saved settings travel over unencrypted HTTP.',
+    activeProvider: 'NNTP account used for streaming', addProvider: '+ Add account',
+    addIndexer: '+ Add indexer', tmdbCatalog: 'TMDB · catalog and metadata',
+    apiKey: 'API key', apiKeyHint: '(v3 key or v4 read-access token)',
+    tmdbHelp: 'The catalog screen, posters and episode details use this key. The catalog stays quiet without a key.',
+    omdbKey: 'OMDb key', omdbHint: '(optional · IMDb rating)',
+    omdbPlaceholder: 'Optional for IMDb ratings', accountPlaceholder: 'Home / Backup', metadataEnabled: 'Metadata enabled',
+    apiAddress: 'API address', username: 'Username', password: 'Password',
+    languagesCsv: 'Languages (comma-separated)', httpRequests: 'HTTP requests',
+    customUserAgent: 'Custom User-Agent (optional)', defaultUserAgent: 'Blank: Zanzibarr default',
+    userAgentHelp: 'Up to 200 visible ASCII characters. Used for Newznab/Prowlarr/Hydra, Easynews, TMDB/OMDb, catalog, poster and update requests. OpenSubtitles keeps its required identifier.',
+    theme: 'Theme', dark: 'Dark', light: 'Light', language: 'Language',
+    applyHint: 'Custom User-Agent applies immediately. Reopen the app for theme/language changes, or the relevant search/catalog screen after account/indexer changes.',
+    save: 'Save', reload: 'Reload', account: 'Account', name: 'Name', server: 'Server',
+    port: 'Port', connections: 'Connections', delete: 'Delete', enabled: 'Enabled',
+    noProviders: 'No saved accounts.', noIndexers: 'No saved indexers.',
+    saved: 'Saved', saveFailed: 'Could not save', connectionError: 'connection error',
+  },
+  tr: {
+    settings: 'Zanzibarr · Ayarlar', loading: 'Yükleniyor…', connected: 'Bağlı',
+    loadFailed: 'Ayarlar yüklenemedi', providers: 'Sunucu hesapları',
+    indexers: "Indexer'lar", subtitles: 'Altyazı', interface: 'Arayüz',
+    trustedLan: 'Yalnızca güvenilir yerel ağda kullan. Bu sayfa ve kaydedilen ayarlar şifrelenmemiş HTTP üzerinden taşınır.',
+    activeProvider: 'Akışta kullanılacak NNTP hesabı', addProvider: '+ Hesap ekle',
+    addIndexer: '+ Indexer ekle', tmdbCatalog: 'TMDB · katalog ve metadata',
+    apiKey: 'API anahtarı', apiKeyHint: '(v3 anahtar ya da v4 read-access token)',
+    tmdbHelp: 'Katalog ekranı, afişler ve bölüm bilgileri bu anahtarla gelir. Anahtar yoksa katalog sessiz kalır.',
+    omdbKey: 'OMDb anahtarı', omdbHint: '(opsiyonel · IMDb puanı)',
+    omdbPlaceholder: 'IMDb puanı için opsiyonel', accountPlaceholder: 'Ev / Yedek', metadataEnabled: 'Metadata açık',
+    apiAddress: 'API adresi', username: 'Kullanıcı adı', password: 'Parola',
+    languagesCsv: 'Diller (virgülle)', httpRequests: 'HTTP istekleri',
+    customUserAgent: 'Özel User-Agent (opsiyonel)', defaultUserAgent: 'Boş: Zanzibarr varsayılanı',
+    userAgentHelp: "En fazla 200 görünür ASCII karakter. Newznab/Prowlarr/Hydra, Easynews, TMDB/OMDb, katalog, afiş ve güncelleme isteklerinde kullanılır. OpenSubtitles'in zorunlu kimliği değişmez.",
+    theme: 'Tema', dark: 'Koyu', light: 'Açık', language: 'Dil',
+    applyHint: 'Özel User-Agent hemen uygulanır. Tema/dil için uygulamayı, açık arama veya katalog ekranındaki hesap/indexer değişiklikleri için ilgili ekranı yeniden aç.',
+    save: 'Kaydet', reload: 'Yenile', account: 'Hesap', name: 'Ad', server: 'Sunucu',
+    port: 'Port', connections: 'Bağlantı', delete: 'Sil', enabled: 'Etkin',
+    noProviders: 'Kayıtlı hesap yok.', noIndexers: 'Kayıtlı indexer yok.',
+    saved: 'Kaydedildi', saveFailed: 'Kaydedilemedi', connectionError: 'bağlantı hatası',
+  },
+};
 let state = {};
+let webLocale = initialWebLocale();
 
 const el = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '')
@@ -134,6 +184,44 @@ const esc = (s) => String(s ?? '')
   .replace(/\\/g, '\\\\')
   .replace(/`/g, '\\`')
   .replace(/\$\{/g, '\\${');
+
+function initialWebLocale() {
+  try {
+    const saved = localStorage.getItem('zanzibarr.webSettingsLocale');
+    if (Object.hasOwn(I18N, saved)) return saved;
+  } catch (_) {}
+  return Object.hasOwn(I18N, browserLocale) ? browserLocale : 'en';
+}
+
+function t(key) {
+  return I18N[webLocale]?.[key] ?? I18N.en[key] ?? key;
+}
+
+function setStatus(key) {
+  const status = el('status');
+  status.dataset.status = key;
+  status.textContent = t(key);
+}
+
+function applyLocale() {
+  document.documentElement.lang = webLocale;
+  document.title = t('settings');
+  el('web_locale').value = webLocale;
+  document.querySelectorAll('[data-i18n]').forEach(node => {
+    node.textContent = t(node.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(node => {
+    node.placeholder = t(node.dataset.i18nPlaceholder);
+  });
+  const status = el('status');
+  if (status.dataset.status) status.textContent = t(status.dataset.status);
+}
+
+el('web_locale').onchange = () => {
+  webLocale = el('web_locale').value;
+  try { localStorage.setItem('zanzibarr.webSettingsLocale', webLocale); } catch (_) {}
+  applyLocale();
+};
 
 function toast(msg, bad) {
   const t = el('toast');
@@ -146,39 +234,39 @@ function toast(msg, bad) {
 
 function providerCard(p, i) {
   return `<div class="card" data-i="${i}" data-id="${esc(p.id)}">
-    <h2>Hesap ${i + 1}</h2>
-    <label>Ad</label><input data-f="label" value="${esc(p.label)}" placeholder="Ev / Yedek">
+    <h2><span data-i18n="account">${t('account')}</span> ${i + 1}</h2>
+    <label data-i18n="name">${t('name')}</label><input data-f="label" value="${esc(p.label)}" data-i18n-placeholder="accountPlaceholder" placeholder="${t('accountPlaceholder')}">
     <div class="row3">
-      <div><label>Sunucu</label><input data-f="host" value="${esc(p.host)}" placeholder="news.example.com" autocapitalize="off"></div>
-      <div><label>Port</label><input data-f="port" type="number" value="${p.port ?? 563}"></div>
-      <div><label>Bağlantı</label><input data-f="maxConnections" type="number" value="${p.maxConnections ?? 10}"></div>
+      <div><label data-i18n="server">${t('server')}</label><input data-f="host" value="${esc(p.host)}" placeholder="news.example.com" autocapitalize="off"></div>
+      <div><label data-i18n="port">${t('port')}</label><input data-f="port" type="number" value="${p.port ?? 563}"></div>
+      <div><label data-i18n="connections">${t('connections')}</label><input data-f="maxConnections" type="number" value="${p.maxConnections ?? 10}"></div>
     </div>
     <div class="row">
-      <div><label>Kullanıcı</label><input data-f="username" value="${esc(p.username)}" autocapitalize="off"></div>
-      <div><label>Parola</label><input data-f="password" type="password" value="${esc(p.password)}" autocomplete="new-password"></div>
+      <div><label data-i18n="username">${t('username')}</label><input data-f="username" value="${esc(p.username)}" autocapitalize="off"></div>
+      <div><label data-i18n="password">${t('password')}</label><input data-f="password" type="password" value="${esc(p.password)}" autocomplete="new-password"></div>
     </div>
-    <div class="actions"><button class="danger" data-del="provider">Sil</button></div>
+    <div class="actions"><button class="danger" data-del="provider" data-i18n="delete">${t('delete')}</button></div>
   </div>`;
 }
 
 function indexerCard(p, i) {
   return `<div class="card" data-i="${i}" data-id="${esc(p.id)}">
     <h2>Indexer ${i + 1}</h2>
-    <label>Ad</label><input data-f="label" value="${esc(p.label)}">
+    <label data-i18n="name">${t('name')}</label><input data-f="label" value="${esc(p.label)}">
     <label>Base URL</label><input data-f="baseUrl" value="${esc(p.baseUrl)}" placeholder="https://indexer.example" autocapitalize="off">
-    <label>API anahtarı</label><input data-f="apiKey" value="${esc(p.apiKey)}" autocomplete="off" autocapitalize="off">
-    <label><input type="checkbox" data-f="enabled" ${p.enabled !== false ? 'checked' : ''} style="width:auto;margin-right:8px">Etkin</label>
-    <div class="actions"><button class="danger" data-del="indexer">Sil</button></div>
+    <label data-i18n="apiKey">${t('apiKey')}</label><input data-f="apiKey" value="${esc(p.apiKey)}" autocomplete="off" autocapitalize="off">
+    <label><input type="checkbox" data-f="enabled" ${p.enabled !== false ? 'checked' : ''} style="width:auto;margin-right:8px"><span data-i18n="enabled">${t('enabled')}</span></label>
+    <div class="actions"><button class="danger" data-del="indexer" data-i18n="delete">${t('delete')}</button></div>
   </div>`;
 }
 
 function render() {
-  el('providerList').innerHTML = (state.providers || []).map(providerCard).join('') || '<div class="card"><div class="hint">Kayıtlı hesap yok.</div></div>';
+  el('providerList').innerHTML = (state.providers || []).map(providerCard).join('') || `<div class="card"><div class="hint" data-i18n="noProviders">${t('noProviders')}</div></div>`;
   const active = el('activeProvider');
   active.innerHTML = (state.providers || []).map(p => `<option value="${esc(p.id)}">${esc(p.label || p.host || p.username || p.id)}</option>`).join('');
   active.value = state.activeProviderId || state.providers?.[0]?.id || '';
   active.disabled = !(state.providers || []).length;
-  el('indexerList').innerHTML = (state.indexers || []).map(indexerCard).join('') || '<div class="card"><div class="hint">Kayıtlı indexer yok.</div></div>';
+  el('indexerList').innerHTML = (state.indexers || []).map(indexerCard).join('') || `<div class="card"><div class="hint" data-i18n="noIndexers">${t('noIndexers')}</div></div>`;
   const os = state.opensubtitles || {};
   el('os_baseUrl').value = os.baseUrl || '';
   el('os_apiKey').value = os.apiKey || '';
@@ -193,6 +281,7 @@ function render() {
   const ui = state.ui || {};
   el('ui_themeMode').value = ui.themeMode || 'dark';
   el('ui_locale').value = ui.locale || 'en';
+  applyLocale();
 }
 
 function collect() {
@@ -228,16 +317,16 @@ function collect() {
 }
 
 async function load() {
-  el('status').textContent = 'yükleniyor…';
+  setStatus('loading');
   try {
     const r = await api('/api/settings');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     state = await r.json();
-    el('status').textContent = 'bağlı';
+    setStatus('connected');
     render();
   } catch (_) {
-    el('status').textContent = 'ayarlar yüklenemedi';
-    toast('Ayarlar yüklenemedi', true);
+    setStatus('loadFailed');
+    toast(t('loadFailed'), true);
   }
 }
 
@@ -249,13 +338,13 @@ async function save() {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       await load();
-      toast('Kaydedilemedi: ' + (j.error || r.status), true);
+      toast(t('saveFailed') + ': ' + (j.error || r.status), true);
       return;
     }
-    toast('Kaydedildi · ' + (j.providers ?? 0) + ' hesap, ' + (j.indexers ?? 0) + ' indexer');
+    toast(t('saved') + ' · ' + (j.providers ?? 0) + ' ' + t('account').toLocaleLowerCase() + ', ' + (j.indexers ?? 0) + ' indexer');
     await load();
   } catch (_) {
-    toast('Kaydedilemedi: bağlantı hatası', true);
+    toast(t('saveFailed') + ': ' + t('connectionError'), true);
   } finally {
     button.disabled = false;
   }
@@ -287,6 +376,7 @@ el('addProvider').onclick = () => addTo('provider');
 el('addIndexer').onclick = () => addTo('indexer');
 el('save').onclick = save;
 el('reload').onclick = load;
+applyLocale();
 load();
 </script>
 </body>

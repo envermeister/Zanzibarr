@@ -66,6 +66,7 @@ Future<_HttpResult> _request(
   bool chunked = false,
   String? hostHeader,
   String? origin,
+  String? acceptLanguage,
   String contentType = 'application/json',
 }) async {
   final client = HttpClient();
@@ -85,6 +86,9 @@ Future<_HttpResult> _request(
       request.headers.set(HttpHeaders.hostHeader, hostHeader);
     }
     if (origin != null) request.headers.set('origin', origin);
+    if (acceptLanguage != null) {
+      request.headers.set(HttpHeaders.acceptLanguageHeader, acceptLanguage);
+    }
     final bytes =
         rawBody ?? (body == null ? null : utf8.encode(jsonEncode(body)));
     if (bytes != null) {
@@ -237,6 +241,33 @@ void main() {
       );
     },
   );
+
+  test('HTML follows Accept-Language instead of the TV app locale', () async {
+    _memoryStorage['ui.locale'] = 'tr';
+    final server = createServer();
+    await server.start();
+
+    Future<void> expectLocale(String header, String expected) async {
+      final response = await _request(
+        server,
+        path: '/',
+        token: server.token,
+        tokenInQuery: true,
+        acceptLanguage: header,
+      );
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.headers.value('content-language'), expected);
+      expect(response.body, contains("const browserLocale = '$expected';"));
+      expect(response.body, isNot(contains('__BROWSER_LOCALE__')));
+    }
+
+    await expectLocale('en-US,en;q=0.9,tr;q=0.8', 'en');
+    await expectLocale('tr-TR,tr;q=0.9,en;q=0.7', 'tr');
+    await expectLocale('en;q=0.2,tr;q=0.9', 'tr');
+    await expectLocale('fr-FR,fr;q=0.9', 'en');
+    await expectLocale('tr;q=0', 'en');
+    await expectLocale('TR;q=1.0', 'tr');
+  });
 
   test(
     'GET masks every secret and PUT preserves masks, active account and settings',

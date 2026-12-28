@@ -204,9 +204,15 @@ class WebSettingsServer {
         }
       }
       if (isHtml) {
+        final locale = _browserLocale(request);
         final html = await rootBundle.loadString(_assetPath);
+        final localized = html.replaceFirst(
+          "const browserLocale = '__BROWSER_LOCALE__';",
+          "const browserLocale = '$locale';",
+        );
         response.headers.contentType = ContentType.html;
-        if (request.method == 'GET') response.write(html);
+        response.headers.set('content-language', locale);
+        if (request.method == 'GET') response.write(localized);
         await response.close();
         return;
       }
@@ -284,6 +290,38 @@ class WebSettingsServer {
     } on FormatException {
       return false;
     }
+  }
+
+  /// Select the editor language from the browser, not the TV's app preference.
+  /// Only locales with actual translations are eligible; English is the safe
+  /// fallback. Quality weights are honored and q=0 means "not acceptable".
+  String _browserLocale(HttpRequest request) {
+    final header = request.headers.value(HttpHeaders.acceptLanguageHeader);
+    if (header == null || header.trim().isEmpty) return 'en';
+    var bestQuality = 0.0;
+    var selected = 'en';
+    for (final entry in header.split(',')) {
+      final parts = entry.trim().split(';');
+      final tag = parts.first.trim().toLowerCase();
+      final locale = tag == 'tr' || tag.startsWith('tr-')
+          ? 'tr'
+          : tag == 'en' || tag.startsWith('en-')
+          ? 'en'
+          : null;
+      if (locale == null) continue;
+      var quality = 1.0;
+      for (final parameter in parts.skip(1)) {
+        final trimmed = parameter.trim().toLowerCase();
+        if (!trimmed.startsWith('q=')) continue;
+        quality = double.tryParse(trimmed.substring(2)) ?? 0.0;
+      }
+      if (!quality.isFinite || quality <= 0 || quality > 1) continue;
+      if (quality > bestQuality) {
+        bestQuality = quality;
+        selected = locale;
+      }
+    }
+    return selected;
   }
 
   bool _sameOriginMutation(HttpRequest request) {

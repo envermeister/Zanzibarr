@@ -13,7 +13,7 @@
   <a href="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml"><img src="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml/badge.svg" alt="Android build"></a>
   <a href="https://github.com/envermeister/zanzibarr/releases/latest"><img src="https://img.shields.io/github/v/release/envermeister/zanzibarr?label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20Android%20TV%20%C2%B7%20iOS%20%C2%B7%20Tizen%20%C2%B7%20webOS-blue" alt="platforms">
-  <img src="https://img.shields.io/badge/tests-354%20Rust%20%2B%20430%20Flutter-brightgreen" alt="tests">
+  <img src="https://img.shields.io/badge/tests-354%20Rust%20%2B%20434%20Flutter-brightgreen" alt="tests">
   <a href="https://buymeacoffee.com/envermeister"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%20Zanzibarr-FFDD00?logo=buy-me-a-coffee&logoColor=black" alt="Support on Buy Me a Coffee"></a>
   <a href="https://ko-fi.com/envermeister"><img src="https://img.shields.io/badge/Ko--fi-support%20Zanzibarr-F16061?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -46,15 +46,13 @@ Zanzibarr turns Usenet into your personal streaming library. Point it at any `.n
   <p align="center"><img src="docs/screenshots/home_light.png" alt="Home — light" width="720"></p>
 </details>
 
-## New in v2.5
+## New in v2.6
 
-- **Persistent external player on Android** — choose Just Player, VLC or another installed HTTP-video-capable app once in **Settings → Playback**. New streams hand off directly to that package before mpv starts, with package revalidation, loopback-only sharing and no silent internal fallback. Built-in playback remains the default.
-- **QR settings pairing** — the token-bearing web-settings URL is rendered locally as a QR code after you start the server. Pair a phone without typing the address; no external QR service receives the token. Stop the server when finished and use only a trusted LAN.
-- **Individually saved search results** — bookmark releases and revisit them in **Saved search results**. Records stay in OS secure storage with their source profile references; deleted profiles produce a clear error instead of silently downloading through another account.
-- **NZB-verified RAR filtering** — optionally hide releases containing RAR volumes. The small NZB document determines the format, so direct videos, 7z and unknown formats stay visible. Provider-independent checks, fail-open parsing and a final tap-time guard avoid bypass races.
-- **Everything from v2.4** — optional web settings with rollback, Tizen 7.0, legacy account deletion repair, TMDB catalog/metadata, trailers, Linux H/W rendering, Shield compatibility and StreamNZB repair remain included. OpenSubtitles now identifies as `Zanzibarr v2.5` as required.
+- **Browser-aware web settings** — the phone/PC editor now follows `Accept-Language` instead of the TV's app locale, with English fallback, quality-weighted English/Turkish selection and an independent language selector. Switching languages does not clear unsaved form values or change the app's own language.
+- **Everything from v2.5** — persistent Android external player, QR settings pairing, individually saved search results and NZB-verified RAR filtering remain included. The reporter also confirmed successful QR scanning and TMDB saving on Shield TV Pro.
+- **Everything from v2.4** — optional web settings with rollback, Tizen 7.0, legacy account deletion repair, TMDB catalog/metadata, trailers, Linux H/W rendering, Shield compatibility and StreamNZB repair remain included. OpenSubtitles now identifies as `Zanzibarr v2.6` as required.
 
-Read the [full v2.5 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.5).
+Read the [full v2.6 release notes](https://github.com/envermeister/zanzibarr/releases/tag/v2.6).
 
 ## Why Zanzibarr is different
 
@@ -103,7 +101,7 @@ Search OpenSubtitles from the player by release name and moviehash, filter by la
 14 fully localized interfaces: English, Türkçe, Español, Deutsch, Français, Português, Italiano, Русский, 中文, 日本語, 한국어, हिन्दी, العربية and فارسی — with proper RTL layout. Dark and light themes, of course.
 
 **Built for the couch and the desk**
-Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.5 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
+Native apps for **macOS**, **Windows**, **Linux**, **Android** and **Android TV** (leanback launcher, remote-friendly focus, hardware decode and an optional low-memory mode), plus an unsigned iOS package for sideloading. The v2.6 release also includes **Samsung Tizen TV** and **LG webOS 26 Re:New+** packages with their native video players and the same lazy Rust streaming engine. One codebase, no Electron, no compromises.
 
 **Your credentials stay yours**
 Your Usenet, indexer and OpenSubtitles logins live exclusively in the operating system's secure keychain at rest — never in plaintext files or logs. Save multiple NNTP accounts and make one active for streaming, or keep several indexers enabled for search. The optional web editor returns only masked secrets and starts only on demand; because its LAN transport is HTTP, use it only on a trusted network and stop it when finished. Zanzibarr has no accounts, telemetry or cloud service.
@@ -193,7 +191,7 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Audio-language preference — remembered and applied across queue episodes
 - [x] Runtime HDR10+ detection — passive HEVC ST 2094-40 scan without extra fetches
 - [x] Signed, notarized & stapled macOS Apple Silicon distribution
-- [x] Samsung Tizen TV (6.0, 7.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.5; physical-device validation pending
+- [x] Samsung Tizen TV (6.0, 7.0 and 10) + LG webOS 26 native players — test-signed/test-development packages in v2.6; physical-device validation pending
 - [x] Low-memory Android TV playback — smaller bounded caches/prefetch, two-connection profile and app-wide playback defaults
 - [x] Android TV text fields — D-pad focus without an unsolicited keyboard, OK to edit
 - [x] RAR QuickOpen/SERVICE tail compatibility + Android fontconfig subtitle fallback
@@ -209,6 +207,7 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Legacy single-account migration — deleting the final migrated profile now stays deleted
 - [x] Persistent external player on Android — package-targeted loopback handoff with revalidation
 - [x] QR settings pairing — locally rendered token-bearing web-settings address
+- [x] Browser-aware web-settings localization — `Accept-Language` selection and an independent English/Turkish selector
 - [x] Individually saved search results — secure-storage records with source-profile validation
 - [x] NZB-verified RAR result filtering — fail-open classification with a final tap-time guard
 - [ ] iOS TestFlight distribution
