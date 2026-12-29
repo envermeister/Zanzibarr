@@ -5,9 +5,11 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:zanzibarr/metadata/metadata_service.dart';
 import 'package:zanzibarr/player/external_player.dart';
 import 'package:zanzibarr/settings/http_user_agent.dart';
+import 'package:zanzibarr/settings/indexer_settings.dart';
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/settings/search_preferences.dart';
+import 'package:zanzibarr/settings/settings_changes.dart';
 import 'package:zanzibarr/settings/settings_screen.dart';
 import 'package:zanzibarr/settings/ui_preferences.dart';
 import 'package:zanzibarr/settings/web_settings_server.dart';
@@ -51,6 +53,13 @@ class _FakeStore extends ProviderSettingsStore {
 
   @override
   Future<ProviderSettings> load() async => saved;
+}
+
+class _FakeIndexerStore extends IndexerSettingsStore {
+  List<IndexerProfile> profiles = const [];
+
+  @override
+  Future<List<IndexerProfile>> loadProfiles() async => profiles;
 }
 
 class _FakeUiPreferencesStore extends UiPreferencesStore {
@@ -137,6 +146,71 @@ void main() {
     expect(store.saved.maxConnections, 10);
     expect(store.saved.isComplete, isTrue);
     expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
+  });
+
+  testWidgets('web kaydı provider ve indexer alanlarını canlı yeniler', (
+    tester,
+  ) async {
+    final providerStore = _FakeStore()
+      ..profiles = const [
+        ProviderProfile(
+          id: 'a',
+          host: 'old-provider.example',
+          username: 'old-user',
+          password: 'TESTPASS123',
+        ),
+      ]
+      ..activeId = 'a';
+    final indexerStore = _FakeIndexerStore()
+      ..profiles = const [
+        IndexerProfile(
+          id: 'old',
+          baseUrl: 'https://old-indexer.example/api',
+          apiKey: 'old-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: providerStore, indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextFormField, 'old-provider.example'),
+      findsOne,
+    );
+    expect(
+      find.widgetWithText(TextFormField, 'https://old-indexer.example/api'),
+      findsOne,
+    );
+
+    providerStore.profiles = const [
+      ProviderProfile(
+        id: 'b',
+        host: 'new-provider.example',
+        username: 'new-user',
+        password: 'TESTPASS123',
+      ),
+    ];
+    providerStore.activeId = 'b';
+    indexerStore.profiles = const [
+      IndexerProfile(
+        id: 'new',
+        baseUrl: 'https://new-indexer.example/api',
+        apiKey: 'new-key',
+      ),
+    ];
+    settingsRevision.value++;
+    await tester.pumpAndSettle();
+
+    expect(
+      find.widgetWithText(TextFormField, 'new-provider.example'),
+      findsOne,
+    );
+    expect(find.widgetWithText(TextFormField, 'new-user'), findsOne);
+    expect(
+      find.widgetWithText(TextFormField, 'https://new-indexer.example/api'),
+      findsOne,
+    );
   });
 
   testWidgets('Boş sunucu adresi kaydı engelliyor', (tester) async {

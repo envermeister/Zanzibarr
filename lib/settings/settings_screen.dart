@@ -15,6 +15,7 @@ import 'indexer_settings.dart';
 import 'opensubtitles_settings.dart';
 import 'provider_settings.dart';
 import 'search_preferences.dart';
+import 'settings_changes.dart';
 import 'ui_preferences.dart';
 import 'web_settings_server.dart';
 
@@ -268,6 +269,19 @@ class _SettingsScreenState extends State<SettingsScreen>
     _loadMetadata();
     _loadHttpUserAgent();
     _loadExternalPlayers();
+    _loadSearchPreferences();
+    settingsRevision.addListener(_onWebSettingsSaved);
+  }
+
+  /// A mobile/PC save updates the real stores. Refresh the visible TV form as
+  /// well instead of leaving the old profile list and credentials on screen.
+  void _onWebSettingsSaved() {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    _load();
+    _loadIndexer();
+    _loadOpenSubtitles();
+    _loadMetadata();
+    _loadHttpUserAgent();
     _loadSearchPreferences();
   }
 
@@ -1631,6 +1645,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   void dispose() {
+    settingsRevision.removeListener(_onWebSettingsSaved);
     WidgetsBinding.instance.removeObserver(this);
     _hostController.dispose();
     _portController.dispose();

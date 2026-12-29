@@ -11,6 +11,7 @@ import '../settings/http_user_agent.dart';
 import '../settings/indexer_settings.dart';
 import '../settings/provider_settings.dart';
 import '../settings/search_preferences.dart';
+import '../settings/settings_changes.dart';
 import '../settings/settings_screen.dart';
 import '../settings/ui_preferences.dart';
 import '../src/rust/api/easynews.dart'
@@ -308,6 +309,18 @@ class _SearchScreenState extends State<SearchScreen> {
     _loadSettings();
     _loadHistory();
     _loadSavedResults();
+    settingsRevision.addListener(_onWebSettingsSaved);
+  }
+
+  /// Refresh the visible search configuration after a web save. A covered
+  /// Search route is intentionally left alone: `_openSettings` already reloads
+  /// it on return, so no background health/STAT sweep is started unnecessarily.
+  Future<void> _onWebSettingsSaved() async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    await _loadSettings();
+    await _metadataService.reloadSettings();
+    if (!mounted) return;
+    setState(() => _metadataRefresh++);
   }
 
   /// Geçmiş/kayıtlı aramaları depodan çizer. Secure storage test ortamında
@@ -372,6 +385,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    settingsRevision.removeListener(_onWebSettingsSaved);
     _healthGeneration++;
     _queryController.dispose();
     _queryFocusNode.dispose();

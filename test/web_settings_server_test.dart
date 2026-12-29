@@ -7,6 +7,7 @@ import 'package:zanzibarr/metadata/metadata_service.dart';
 import 'package:zanzibarr/settings/indexer_settings.dart';
 import 'package:zanzibarr/settings/opensubtitles_settings.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
+import 'package:zanzibarr/settings/settings_changes.dart';
 import 'package:zanzibarr/settings/web_settings_server.dart';
 
 const _channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -343,6 +344,7 @@ void main() {
       updated['opensubtitles']['languages'] = ['en', 'tr', 'en'];
       updated['http'] = {'userAgent': 'ExampleTV/2.4 (LAN)'};
       updated['ui'] = {'themeMode': 'light', 'locale': 'tr'};
+      final revisionBefore = settingsRevision.value;
       final put = await _request(
         server,
         method: 'PUT',
@@ -352,6 +354,7 @@ void main() {
       expect(put.statusCode, HttpStatus.ok, reason: put.body);
       expect(put.json['providers'], 2);
       expect(put.json['indexers'], 1);
+      expect(settingsRevision.value, greaterThan(revisionBefore));
 
       final savedProviders = await providers.loadProfiles();
       expect(await providers.activeProfileId(), 'b');

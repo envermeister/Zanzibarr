@@ -14,6 +14,7 @@ import 'http_user_agent.dart';
 import 'indexer_settings.dart';
 import 'opensubtitles_settings.dart';
 import 'provider_settings.dart';
+import 'settings_changes.dart';
 import 'ui_preferences.dart';
 
 /// Token-gated LAN interface for editing the application's real settings.
@@ -194,6 +195,7 @@ class WebSettingsServer {
             }
             final decoded = await _readJsonObject(request);
             final counts = await _serializeWrite(() => _apply(decoded));
+            settingsRevision.value++;
             await _json(response, HttpStatus.ok, {'ok': true, ...counts});
             return;
           default:

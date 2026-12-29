@@ -12,6 +12,7 @@ import 'package:zanzibarr/search/search_screen.dart';
 import 'package:zanzibarr/settings/indexer_settings.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/settings/search_preferences.dart';
+import 'package:zanzibarr/settings/settings_changes.dart';
 import 'package:zanzibarr/src/rust/api/easynews.dart' show EasynewsConfigDto;
 import 'package:zanzibarr/src/rust/api/health.dart';
 import 'package:zanzibarr/src/rust/api/search.dart';
@@ -350,6 +351,80 @@ void main() {
     expect(find.text('10 g'), findsOneWidget);
     expect(find.text('2024'), findsOneWidget);
     expect(find.text('2 sonuç'), findsOneWidget);
+  });
+
+  testWidgets('web kaydı arama yapılandırmasını canlı yeniler', (tester) async {
+    final indexerStore = _MutableIndexerProfilesStore(const [
+      IndexerProfile(
+        id: 'old',
+        baseUrl: 'https://old-indexer.example/api',
+        apiKey: 'old-key',
+      ),
+    ]);
+    final providerProfiles = <ProviderProfile>[
+      const ProviderProfile(
+        id: 'a',
+        host: 'old-news.example',
+        username: 'old-user',
+        password: 'TESTPASS123',
+      ),
+    ];
+    final providerStore = _ProviderProfilesStore(
+      providerProfiles,
+      activeId: 'a',
+    );
+    List<IndexerConfigDto>? usedIndexers;
+    await tester.pumpWithL10n(
+      SearchScreen(
+        store: indexerStore,
+        providerStore: providerStore,
+        searchFn:
+            ({
+              indexers,
+              easynews,
+              required query,
+              required limit,
+              required offset,
+            }) async {
+              usedIndexers = indexers;
+              return _fakeSearch(
+                indexers: indexers,
+                easynews: easynews,
+                query: query,
+                limit: limit,
+                offset: offset,
+              );
+            },
+        downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/a.nzb',
+        healthFn: (config, path) async => _goodHealth(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    indexerStore.profiles = const [
+      IndexerProfile(
+        id: 'new',
+        baseUrl: 'https://new-indexer.example/api',
+        apiKey: 'new-key',
+      ),
+    ];
+    providerProfiles
+      ..clear()
+      ..add(
+        const ProviderProfile(
+          id: 'b',
+          host: 'new-news.example',
+          username: 'new-user',
+          password: 'TESTPASS123',
+        ),
+      );
+    providerStore.activeId = 'b';
+    settingsRevision.value++;
+    await tester.pumpAndSettle();
+    await _enterQueryAndSearch(tester, 'film');
+
+    expect(usedIndexers?.single.baseUrl, 'https://new-indexer.example/api');
+    expect(usedIndexers?.single.apiKey, 'new-key');
   });
 
   testWidgets(
