@@ -177,6 +177,16 @@
       "error": { "type": "String" }
     }
   },
+  "@settingsVersionValue": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "@updateCheckFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
   "historyRemoveTooltip": "Remove from history",
   "historyRemaining": "{time} left",
   "@historyRemaining": {
@@ -464,6 +474,14 @@
   "settingsIndexerAccountLabel": "Indexer",
   "settingsIndexerNameLabel": "Indexer name",
   "settingsIndexerNew": "＋ New indexer…",
+  "settingsIndexerEditTooltip": "Edit indexer",
+  "settingsVersionTitle": "Installed version",
+  "settingsVersionLoading": "Loading…",
+  "settingsVersionValue": "Zanzibarr v{version}",
+  "updateCheck": "Check for updates",
+  "updateChecking": "Checking…",
+  "updateNone": "You are using the latest version.",
+  "updateCheckFailed": "Could not check for updates: {error}",
   "settingsIndexerJoinLabel": "Join searches",
   "settingsIndexerJoinHint": "Searches query every enabled indexer in parallel and merge the results.",
   "settingsIndexerProxyHint": "Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.",

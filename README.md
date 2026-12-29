@@ -13,7 +13,7 @@
   <a href="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml"><img src="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml/badge.svg" alt="Android build"></a>
   <a href="https://github.com/envermeister/zanzibarr/releases/latest"><img src="https://img.shields.io/github/v/release/envermeister/zanzibarr?label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20Android%20TV%20%C2%B7%20iOS%20%C2%B7%20Tizen%20%C2%B7%20webOS-blue" alt="platforms">
-  <img src="https://img.shields.io/badge/tests-354%20Rust%20%2B%20451%20Flutter-brightgreen" alt="tests">
+  <img src="https://img.shields.io/badge/tests-354%20Rust%20%2B%20467%20Flutter-brightgreen" alt="tests">
   <a href="https://buymeacoffee.com/envermeister"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%20Zanzibarr-FFDD00?logo=buy-me-a-coffee&logoColor=black" alt="Support on Buy Me a Coffee"></a>
   <a href="https://ko-fi.com/envermeister"><img src="https://img.shields.io/badge/Ko--fi-support%20Zanzibarr-F16061?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -49,6 +49,7 @@ Zanzibarr turns Usenet into your personal streaming library. Point it at any `.n
 ## New in v2.5
 
 - **Browser-aware, live web settings** — the phone/PC editor follows `Accept-Language` with an independent English/Turkish selector. Successful mobile saves also refresh the visible TV settings and current search configuration immediately—even while the player covers Search—so newly added NNTP/indexer accounts are reflected without reopening the app.
+- **Separate indexer cards + installed version & updates** — every indexer now has its own Settings card with URL, search participation, Edit and Delete actions instead of a dropdown. The NNTP provider dropdown still only chooses which account to edit; **Save** makes that account the streaming provider. Settings also shows the installed version and offers a manual update check on supported platforms.
 - **Desktop video download** — on Windows, macOS and Linux, the player toolbar can save the complete decoded video to a destination you choose. It shows real byte progress, supports cancellation, writes through a temporary directory and never leaves a partial file under the target name. Android and iOS are not exposed as supported targets.
 - **Persistent external player on Android** — choose Just Player, VLC or another installed HTTP-video-capable app once in **Settings → Playback**. New streams hand off directly to that package before mpv starts, with package revalidation, loopback-only sharing and no silent internal fallback. Built-in playback remains the default.
 - **QR settings pairing** — the token-bearing web-settings URL is rendered locally as a QR code after you start the server. Pair a phone without typing the address; no external QR service receives the token. Stop the server when finished and use only a trusted LAN.
@@ -215,6 +216,8 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Individually saved search results — secure-storage records with source-profile validation
 - [x] NZB-verified RAR result filtering — fail-open classification with a final tap-time guard
 - [x] Desktop video download — user-selected destination, real progress, cancellation and partial-file protection
+- [x] Separate indexer cards — per-profile URL, search participation, Edit and Delete with race-safe writes
+- [x] Installed version + manual update check — shared OTA dialog on desktop and Android/Shield; native TV shows version only
 - [ ] iOS TestFlight distribution
 - [ ] Android TV Play Store listing
 - [ ] Sleep timer

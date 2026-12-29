@@ -986,6 +986,34 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settingsIndexerNew => '＋ Yeni indexer…';
 
   @override
+  String get settingsIndexerEditTooltip => 'Indexer\'ı düzenle';
+
+  @override
+  String get settingsVersionTitle => 'Kurulu sürüm';
+
+  @override
+  String get settingsVersionLoading => 'Yükleniyor…';
+
+  @override
+  String settingsVersionValue(String version) {
+    return 'Zanzibarr v$version';
+  }
+
+  @override
+  String get updateCheck => 'Güncellemeleri denetle';
+
+  @override
+  String get updateChecking => 'Denetleniyor…';
+
+  @override
+  String get updateNone => 'En güncel sürümü kullanıyorsunuz.';
+
+  @override
+  String updateCheckFailed(String error) {
+    return 'Güncellemeler denetlenemedi: $error';
+  }
+
+  @override
   String get settingsIndexerJoinLabel => 'Aramalara katıl';
 
   @override

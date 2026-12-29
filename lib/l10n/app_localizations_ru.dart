@@ -990,6 +990,34 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsIndexerNew => '＋ New indexer…';
 
   @override
+  String get settingsIndexerEditTooltip => 'Edit indexer';
+
+  @override
+  String get settingsVersionTitle => 'Installed version';
+
+  @override
+  String get settingsVersionLoading => 'Loading…';
+
+  @override
+  String settingsVersionValue(String version) {
+    return 'Zanzibarr v$version';
+  }
+
+  @override
+  String get updateCheck => 'Check for updates';
+
+  @override
+  String get updateChecking => 'Checking…';
+
+  @override
+  String get updateNone => 'You are using the latest version.';
+
+  @override
+  String updateCheckFailed(String error) {
+    return 'Could not check for updates: $error';
+  }
+
+  @override
   String get settingsIndexerJoinLabel => 'Join searches';
 
   @override

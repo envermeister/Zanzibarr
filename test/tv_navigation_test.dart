@@ -8,8 +8,7 @@ import 'package:zanzibarr/search/search_screen.dart';
 import 'package:zanzibarr/settings/indexer_settings.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/settings/settings_screen.dart';
-import 'package:zanzibarr/src/rust/api/easynews.dart'
-    show EasynewsConfigDto;
+import 'package:zanzibarr/src/rust/api/easynews.dart' show EasynewsConfigDto;
 import 'package:zanzibarr/src/rust/api/search.dart';
 import 'package:zanzibarr/update/update_service.dart';
 
@@ -118,7 +117,10 @@ class _FakeIndexerStore extends IndexerSettingsStore {
 
 class _NullUpdateService extends UpdateService {
   @override
-  Future<ReleaseInfo?> checkForUpdate() async => null;
+  Future<ReleaseInfo?> checkForUpdate({
+    bool includeSkipped = false,
+    bool throwOnError = false,
+  }) async => null;
 }
 
 class _MemoryPreferenceStorage implements PlayerPreferenceStorage {
@@ -166,8 +168,7 @@ bool _focusedWithin(Finder finder) {
 String _focusLabel(WidgetTester tester) {
   final context = FocusManager.instance.primaryFocus?.context;
   if (context == null) return 'HİÇBİRŞEY';
-  W? ancestor<W extends Widget>() =>
-      context.findAncestorWidgetOfExactType<W>();
+  W? ancestor<W extends Widget>() => context.findAncestorWidgetOfExactType<W>();
   if (ancestor<DropdownButtonFormField<Locale>>() != null) return 'dil-seçici';
   if (ancestor<SegmentedButton<ThemeMode>>() != null) return 'tema';
   final textForm = ancestor<TextFormField>();
@@ -203,23 +204,24 @@ Future<void> _dpadUp(WidgetTester tester) async {
 
 void main() {
   group('Ayarlar ekranı D-pad gezintisi', () {
-    testWidgets('açılışta odak dil seçicide başlar ve yukarı geri düğmesine çıkar', (
-      tester,
-    ) async {
-      await tester.pumpWithL10n(
-        SettingsScreen(
-          store: _FakeProviderStore(),
-          uiPreferences: turkishUiPreferences(),
-          indexerStore: _FakeIndexerStore(const IndexerSettings()),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'açılışta odak dil seçicide başlar ve yukarı geri düğmesine çıkar',
+      (tester) async {
+        await tester.pumpWithL10n(
+          SettingsScreen(
+            store: _FakeProviderStore(),
+            uiPreferences: turkishUiPreferences(),
+            indexerStore: _FakeIndexerStore(const IndexerSettings()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(_focusLabel(tester), 'dil-seçici');
+        expect(_focusLabel(tester), 'dil-seçici');
 
-      await _dpadUp(tester);
-      expect(_focusLabel(tester), startsWith('simge:'));
-    });
+        await _dpadUp(tester);
+        expect(_focusLabel(tester), startsWith('simge:'));
+      },
+    );
 
     testWidgets('aşağı ok tüm kontrolleri erişilebilir kılar', (tester) async {
       await tester.pumpWithL10n(
@@ -247,6 +249,7 @@ void main() {
       final expected = <String>{
         'dil-seçici',
         'tema',
+        'dolgun:Güncellemeleri denetle',
         'alan:news.example.com',
         'alan:kullanici',
         'alan:TESTPASS123',
@@ -273,7 +276,11 @@ void main() {
       // sayılır: zincir "alan: → alan:" diye iniyor.
       // Boş alan sayısı: hesap adı, indexer adı, indexer URL + anahtarı,
       // OpenSubtitles dörtlüsü, özel User-Agent ve metadata anahtar çifti (11).
-      expect(steps.where((step) => step == 'alan:').length, 11, reason: '$steps');
+      expect(
+        steps.where((step) => step == 'alan:').length,
+        11,
+        reason: '$steps',
+      );
     });
 
     testWidgets('yan yana alanlar arasında sol/sağ ok gezer', (tester) async {
@@ -287,7 +294,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Sunucu adresi alanına in (dil → tema → sunucu).
-      for (var i = 0; i < 12 && _focusLabel(tester) != 'alan:news.example.com'; i++) {
+      for (
+        var i = 0;
+        i < 24 && _focusLabel(tester) != 'alan:news.example.com';
+        i++
+      ) {
         await _dpadDown(tester);
       }
       expect(_focusLabel(tester), 'alan:news.example.com');
@@ -330,7 +341,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (var i = 0; i < 26 && _focusLabel(tester) != 'alan:TESTPASS123'; i++) {
+      for (
+        var i = 0;
+        i < 26 && _focusLabel(tester) != 'alan:TESTPASS123';
+        i++
+      ) {
         await _dpadDown(tester);
       }
       expect(_focusLabel(tester), 'alan:TESTPASS123');
@@ -350,31 +365,36 @@ void main() {
       expect(_focusLabel(tester), 'alan:TESTPASS123');
     });
 
-    testWidgets('DPAD_CENTER (select) odaktaki kaydet düğmesini etkinleştirir', (
-      tester,
-    ) async {
-      final store = _FakeProviderStore();
-      await tester.pumpWithL10n(
-        SettingsScreen(
-          store: store,
-          uiPreferences: turkishUiPreferences(),
-          indexerStore: _FakeIndexerStore(const IndexerSettings()),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'DPAD_CENTER (select) odaktaki kaydet düğmesini etkinleştirir',
+      (tester) async {
+        final store = _FakeProviderStore();
+        await tester.pumpWithL10n(
+          SettingsScreen(
+            store: store,
+            uiPreferences: turkishUiPreferences(),
+            indexerStore: _FakeIndexerStore(const IndexerSettings()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      // "Güvenle kaydet" düğmesine inene kadar aşağı gez.
-      for (var i = 0; i < 26 && _focusLabel(tester) != 'dolgun:Güvenle kaydet'; i++) {
-        await _dpadDown(tester);
-      }
-      expect(_focusLabel(tester), 'dolgun:Güvenle kaydet');
+        // "Güvenle kaydet" düğmesine inene kadar aşağı gez.
+        for (
+          var i = 0;
+          i < 26 && _focusLabel(tester) != 'dolgun:Güvenle kaydet';
+          i++
+        ) {
+          await _dpadDown(tester);
+        }
+        expect(_focusLabel(tester), 'dolgun:Güvenle kaydet');
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
 
-      expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
-      expect(store.saved.host, 'news.example.com');
-    });
+        expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
+        expect(store.saved.host, 'news.example.com');
+      },
+    );
   });
 
   group('Arama ekranı D-pad gezintisi', () {
@@ -399,45 +419,49 @@ void main() {
       ],
     );
 
-    testWidgets('odak arama alanında başlar, sonuç kartına inip select oynatır', (
-      tester,
-    ) async {
-      String? downloadedUrl;
-      await tester.pumpWithL10n(
-        SearchScreen(
-          store: _FakeIndexerStore(
-            const IndexerSettings(
-              baseUrl: 'https://indexer.example',
-              apiKey: 'anahtar',
+    testWidgets(
+      'odak arama alanında başlar, sonuç kartına inip select oynatır',
+      (tester) async {
+        String? downloadedUrl;
+        await tester.pumpWithL10n(
+          SearchScreen(
+            store: _FakeIndexerStore(
+              const IndexerSettings(
+                baseUrl: 'https://indexer.example',
+                apiKey: 'anahtar',
+              ),
             ),
+            searchFn: fakeSearch,
+            downloadFn: (config, nzbUrl, suggestedName) async {
+              downloadedUrl = nzbUrl;
+              return '/tmp/indirilen.nzb';
+            },
+            onDownloaded: (_) {},
           ),
-          searchFn: fakeSearch,
-          downloadFn: (config, nzbUrl, suggestedName) async {
-            downloadedUrl = nzbUrl;
-            return '/tmp/indirilen.nzb';
-          },
-          onDownloaded: (_) {},
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(_focusLabel(tester), 'alan:');
+        expect(_focusLabel(tester), 'alan:');
 
-      await tester.enterText(find.byType(TextField), 'film');
-      // Klavyeden "ara" eylemi aramayı başlatır.
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pumpAndSettle();
-      expect(find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'film');
+        // Klavyeden "ara" eylemi aramayı başlatır.
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'),
+          findsOneWidget,
+        );
 
-      // Sonuçlar gelince odak ilk karta taşınır (IME odağı düşürür; D-pad
-      // zinciri karttan devam eder).
-      expect(_focusLabel(tester), 'kart');
+        // Sonuçlar gelince odak ilk karta taşınır (IME odağı düşürür; D-pad
+        // zinciri karttan devam eder).
+        expect(_focusLabel(tester), 'kart');
 
-      // DPAD_CENTER kartı etkinleştirir → NZB indirme başlar.
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
-      expect(downloadedUrl, 'https://indexer.example/getnzb/1');
-    });
+        // DPAD_CENTER kartı etkinleştirir → NZB indirme başlar.
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(downloadedUrl, 'https://indexer.example/getnzb/1');
+      },
+    );
   });
 
   group('Ana ekran D-pad gezintisi', () {

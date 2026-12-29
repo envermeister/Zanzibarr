@@ -58,6 +58,20 @@ class _FakeIndexerStore extends IndexerSettingsStore {
   }
 
   @override
+  Future<void> setProfileEnabled(String id, bool enabled) async {
+    profiles = profiles.map((profile) {
+      if (profile.id != id) return profile;
+      return IndexerProfile(
+        id: profile.id,
+        label: profile.label,
+        baseUrl: profile.baseUrl,
+        apiKey: profile.apiKey,
+        enabled: enabled,
+      );
+    }).toList();
+  }
+
+  @override
   Future<void> deleteProfile(String id) async {
     profiles = profiles.where((p) => p.id != id).toList();
   }
@@ -94,7 +108,6 @@ Future<void> _reveal(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
 }
-
 
 /// OpenSubtitles bölümü: bellek içi sahte depoyla sınanır.
 class _FakeOpenSubtitlesStore extends OpenSubtitlesSettingsStore {
@@ -155,8 +168,10 @@ void main() {
       );
       expect(const IndexerSettings(apiKey: 'k').isComplete, isFalse);
       expect(
-        const IndexerSettings(baseUrl: 'https://x.example', apiKey: 'k')
-            .isComplete,
+        const IndexerSettings(
+          baseUrl: 'https://x.example',
+          apiKey: 'k',
+        ).isComplete,
         isTrue,
       );
     });
@@ -194,47 +209,106 @@ void main() {
       expect((await store.load()).baseUrl, 'https://indexer.example');
     });
 
-    test('saveProfile hesap ekler/günceller; enabled kapatınca aramaya katılmaz',
-        () async {
-      final store = IndexerSettingsStore();
-      final first = IndexerProfile(
-        id: 'a',
-        label: 'Miatrix',
-        baseUrl: 'https://idx1.example',
-        apiKey: 'k1',
-      );
-      await store.saveProfile(first);
-      expect((await store.loadProfiles()).length, 1);
-
-      final second = IndexerProfile(
-        id: 'b',
-        label: 'Prowlarr proxy',
-        baseUrl: 'http://prowlarr:9696/prowlarr/12/api',
-        apiKey: 'k2',
-      );
-      await store.saveProfile(second);
-      final profiles = await store.loadProfiles();
-      expect(profiles.map((p) => p.id), containsAll(['a', 'b']));
-
-      // load() aramaya katılabilen ilk profili döner.
-      expect((await store.load()).baseUrl, 'https://idx1.example');
-
-      // 'a' kapatılınca aramaya yalnız 'b' katılır.
-      await store.saveProfile(
-        IndexerProfile(
+    test(
+      'saveProfile hesap ekler/günceller; enabled kapatınca aramaya katılmaz',
+      () async {
+        final store = IndexerSettingsStore();
+        final first = IndexerProfile(
           id: 'a',
           label: 'Miatrix',
           baseUrl: 'https://idx1.example',
           apiKey: 'k1',
+        );
+        await store.saveProfile(first);
+        expect((await store.loadProfiles()).length, 1);
+
+        final second = IndexerProfile(
+          id: 'b',
+          label: 'Prowlarr proxy',
+          baseUrl: 'http://prowlarr:9696/prowlarr/12/api',
+          apiKey: 'k2',
+        );
+        await store.saveProfile(second);
+        final profiles = await store.loadProfiles();
+        expect(profiles.map((p) => p.id), containsAll(['a', 'b']));
+
+        // load() aramaya katılabilen ilk profili döner.
+        expect((await store.load()).baseUrl, 'https://idx1.example');
+
+        // 'a' kapatılınca aramaya yalnız 'b' katılır.
+        await store.saveProfile(
+          IndexerProfile(
+            id: 'a',
+            label: 'Miatrix',
+            baseUrl: 'https://idx1.example',
+            apiKey: 'k1',
+            enabled: false,
+          ),
+        );
+        expect(
+          (await store.load()).baseUrl,
+          'http://prowlarr:9696/prowlarr/12/api',
+        );
+        // Kapalı profil listede durur.
+        expect(
+          (await store.loadProfiles()).any((p) => p.id == 'a' && !p.enabled),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'setProfileEnabled güncel alanları korur ve silineni geri getirmez',
+      () async {
+        final store = IndexerSettingsStore();
+        await store.saveProfile(
+          const IndexerProfile(
+            id: 'a',
+            baseUrl: 'https://old.example/api',
+            apiKey: 'old-key',
+          ),
+        );
+        await Future.wait([
+          store.saveProfile(
+            const IndexerProfile(
+              id: 'a',
+              baseUrl: 'https://new.example/api',
+              apiKey: 'new-key',
+            ),
+          ),
+          store.setProfileEnabled('a', false),
+        ]);
+        final updated = (await store.loadProfiles()).single;
+        expect(updated.baseUrl, 'https://new.example/api');
+        expect(updated.apiKey, 'new-key');
+        expect(updated.enabled, isFalse);
+
+        await store.deleteProfile('a');
+        await store.setProfileEnabled('a', true);
+        expect(await store.loadProfiles(), isEmpty);
+      },
+    );
+
+    test('legacy save son enabled değerini kilit içinde korur', () async {
+      final store = IndexerSettingsStore();
+      await store.saveProfile(
+        const IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://old.example/api',
+          apiKey: 'old-key',
           enabled: false,
         ),
       );
-      expect((await store.load()).baseUrl, 'http://prowlarr:9696/prowlarr/12/api');
-      // Kapalı profil listede durur.
-      expect(
-        (await store.loadProfiles()).any((p) => p.id == 'a' && !p.enabled),
-        isTrue,
+      await store.save(
+        const IndexerSettings(
+          baseUrl: 'https://new.example/api',
+          apiKey: 'new-key',
+        ),
       );
+      final updated = (await store.loadProfiles()).single;
+      expect(updated.baseUrl, 'https://new.example/api');
+      expect(updated.apiKey, 'new-key');
+      expect(updated.enabled, isFalse);
     });
 
     test('deleteProfile hesabı kaldırır', () async {
@@ -254,13 +328,15 @@ void main() {
 
     test('Görünüm adı: etiket → URL host → ham URL', () {
       expect(
-        IndexerProfile(id: 'a', label: 'Hydra', baseUrl: 'http://x:5075/api')
-            .displayName,
+        IndexerProfile(
+          id: 'a',
+          label: 'Hydra',
+          baseUrl: 'http://x:5075/api',
+        ).displayName,
         'Hydra',
       );
       expect(
-        IndexerProfile(id: 'b', baseUrl: 'https://idx.example/api')
-            .displayName,
+        IndexerProfile(id: 'b', baseUrl: 'https://idx.example/api').displayName,
         'idx.example',
       );
       expect(
@@ -286,7 +362,10 @@ void main() {
       expect(find.text("Indexer URL'si"), findsOneWidget);
       expect(find.text('API anahtarı'), findsOneWidget);
 
-      await _reveal(tester, find.widgetWithText(TextFormField, "Indexer URL'si"));
+      await _reveal(
+        tester,
+        find.widgetWithText(TextFormField, "Indexer URL'si"),
+      );
       await tester.enterText(
         find.widgetWithText(TextFormField, "Indexer URL'si"),
         'https://indexer.example',
@@ -313,7 +392,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _reveal(tester, find.widgetWithText(TextFormField, "Indexer URL'si"));
+      await _reveal(
+        tester,
+        find.widgetWithText(TextFormField, "Indexer URL'si"),
+      );
       await tester.enterText(
         find.widgetWithText(TextFormField, "Indexer URL'si"),
         'ftp://indexer.example',
@@ -341,7 +423,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _reveal(tester, find.widgetWithText(TextFormField, "Indexer URL'si"));
+      await _reveal(
+        tester,
+        find.widgetWithText(TextFormField, "Indexer URL'si"),
+      );
       await tester.enterText(
         find.widgetWithText(TextFormField, "Indexer URL'si"),
         'https://indexer.example',
@@ -393,7 +478,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _reveal(tester, find.widgetWithText(TextFormField, "Indexer URL'si"));
+      await _reveal(
+        tester,
+        find.widgetWithText(TextFormField, "Indexer URL'si"),
+      );
       await tester.enterText(
         find.widgetWithText(TextFormField, "Indexer URL'si"),
         'https://indexer.example',

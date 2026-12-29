@@ -11,6 +11,8 @@ import '../player/subtitle_fonts.dart';
 import 'http_user_agent.dart';
 import '../src/rust/api/search.dart';
 import '../tv_focus.dart';
+import '../update/update_dialog.dart';
+import '../update/update_service.dart';
 import 'indexer_settings.dart';
 import 'opensubtitles_settings.dart';
 import 'provider_settings.dart';
@@ -37,6 +39,10 @@ String? webSettingsQrPayload(String? activeUrl) {
   return activeUrl;
 }
 
+/// Desktop and Android/Shield can use the desktop/mobile OTA flow. Native TV
+/// packages use their own platform installation flow and show only the version.
+bool showSettingsUpdateCheck([String? tvOs]) => !isNativeTvBuild(tvOs);
+
 /// Sağlayıcı (NNTP) kimlik bilgileri için ayar ekranı.
 ///
 /// Değerler OS secure storage'a yazılır; ekran açılışında oradan okunur.
@@ -52,6 +58,7 @@ class SettingsScreen extends StatefulWidget {
     this.httpUserAgentStore,
     this.externalPlayersLoader,
     this.searchPreferencesStore,
+    this.updateService,
   });
 
   /// Testlerde sahte depo enjekte edebilmek için; null ise gerçek depo kullanılır.
@@ -84,6 +91,9 @@ class SettingsScreen extends StatefulWidget {
   /// Search-specific preferences such as hiding NZB-verified RAR results.
   final SearchPreferencesStore? searchPreferencesStore;
 
+  /// Optional update service used by the installed-version section and tests.
+  final UpdateService? updateService;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -106,6 +116,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       widget.externalPlayersLoader ?? listInstalledExternalPlayers;
   late final SearchPreferencesStore _searchPreferencesStore =
       widget.searchPreferencesStore ?? SearchPreferencesStore();
+  late final UpdateService _updateService =
+      widget.updateService ?? UpdateService();
 
   List<ExternalPlayerApp> _externalPlayers = const [];
   bool _loadingExternalPlayers = false;
@@ -141,6 +153,8 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   /// Şu anda düzenlenmekte olan indexer; null = "yeni indexer" kipi.
   String? _editingIndexerId;
+  int _indexerEditGeneration = 0;
+  final Map<String, int> _indexerEnabledRevisions = {};
   final _indexerLabelController = TextEditingController();
 
   /// Düzenlenen indexer aramalara katılıyor mu.
@@ -183,7 +197,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     _indexerLabelController,
   );
   final _providerDeleteFocusNode = FocusNode();
-  final _indexerDeleteFocusNode = FocusNode();
   late final FocusNode _indexerApiKeyFocusNode = dpadTraversalFocusNode(
     _indexerApiKeyController,
     focusOnRightEdge: () => _indexerApiKeyEyeFocusNode,
@@ -249,6 +262,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _saving = false;
   bool _obscurePassword = true;
   bool _savingIndexer = false;
+  Future<void> _indexerUiWriteTail = Future<void>.value();
   bool _testingIndexer = false;
   bool _obscureApiKey = true;
   bool _savingOpenSubtitles = false;
@@ -259,6 +273,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   List<String> _osLanguages = OpenSubtitlesSettings.defaultLanguages;
   Object? _loadError;
   int _settingsLoadGeneration = 0;
+  String _installedVersion = '';
+  bool _checkingForUpdate = false;
 
   @override
   void initState() {
@@ -266,7 +282,58 @@ class _SettingsScreenState extends State<SettingsScreen>
     WidgetsBinding.instance.addObserver(this);
     _reloadSettingsFromWeb(checkCurrentRoute: false);
     _loadExternalPlayers();
+    _loadInstalledVersion();
     settingsRevision.addListener(_reloadSettingsFromWeb);
+  }
+
+  Future<void> _loadInstalledVersion() async {
+    var version = '—';
+    try {
+      version = await _updateService.currentVersion();
+    } catch (_) {
+      // PackageInfo may be unavailable in tests or an early native TV boot.
+    }
+    if (mounted) setState(() => _installedVersion = version);
+  }
+
+  Future<void> _checkForUpdate() async {
+    if (_checkingForUpdate) return;
+    setState(() => _checkingForUpdate = true);
+    try {
+      final release = await _updateService.checkForUpdate(
+        includeSkipped: true,
+        throwOnError: true,
+      );
+      if (!mounted) return;
+      if (release == null) {
+        final l10n = AppLocalizations.of(context);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.updateNone)));
+        return;
+      }
+      if (mounted) setState(() => _checkingForUpdate = false);
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => UpdateDialog(
+          release: release,
+          service: _updateService,
+          l10n: AppLocalizations.of(context),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).updateCheckFailed(error.toString()),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checkingForUpdate = false);
+    }
   }
 
   bool _isCurrentGeneration(int? generation) =>
@@ -444,6 +511,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             );
       setState(() {
         _indexerProfiles = profiles;
+        _indexerEditGeneration++;
         _editingIndexerId = editing?.id;
         _fillIndexerForm(editing);
       });
@@ -462,6 +530,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (value == null) return;
     if (value == _newAccountSentinel) {
       setState(() {
+        _indexerEditGeneration++;
         _editingIndexerId = null;
         _fillIndexerForm(null);
       });
@@ -472,13 +541,96 @@ class _SettingsScreenState extends State<SettingsScreen>
         .toList(growable: false);
     if (match.isEmpty) return;
     setState(() {
+      _indexerEditGeneration++;
       _editingIndexerId = value;
       _fillIndexerForm(match.first);
     });
   }
 
-  Future<void> _deleteIndexerAccount() async {
-    final id = _editingIndexerId;
+  Future<void> _serializeIndexerUi(Future<void> Function() action) {
+    final result = _indexerUiWriteTail.then((_) {
+      // A queued mutation must not open dialogs or mutate a disposed screen.
+      if (!mounted) return Future<void>.value();
+      return action();
+    });
+    _indexerUiWriteTail = result.catchError((_) {});
+    return result;
+  }
+
+  int _indexerEnabledRevision(String key) => _indexerEnabledRevisions[key] ?? 0;
+
+  int _nextIndexerEnabledRevision(String key) {
+    final revision = _indexerEnabledRevision(key) + 1;
+    _indexerEnabledRevisions[key] = revision;
+    return revision;
+  }
+
+  Future<void> _setIndexerEnabled(IndexerProfile profile, bool enabled) {
+    if (profile.enabled == enabled) return Future<void>.value();
+    final enabledRevision = _nextIndexerEnabledRevision(profile.id);
+    // Capture intent before queuing so an immediately following Save snapshots
+    // this value, even while another card's store write is still in flight.
+    // Revisions are per profile: an unrelated card cannot suppress rollback.
+    if (mounted && _editingIndexerId == profile.id) {
+      setState(() => _indexerJoinSearches = enabled);
+    }
+    return _serializeIndexerUi(
+      () => _setIndexerEnabledUnsafe(profile, enabled, enabledRevision),
+    );
+  }
+
+  Future<void> _setIndexerEnabledUnsafe(
+    IndexerProfile profile,
+    bool enabled,
+    int enabledRevision,
+  ) async {
+    try {
+      await _indexerStore.setProfileEnabled(profile.id, enabled);
+      final profiles = await _indexerStore.loadProfiles();
+      if (!mounted) return;
+      setState(() {
+        _indexerProfiles = profiles;
+        if (_editingIndexerId == profile.id &&
+            enabledRevision == _indexerEnabledRevision(profile.id)) {
+          _indexerJoinSearches = enabled;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      // A queued Save may have changed the stored value after this toggle was
+      // clicked. Roll back to the latest stored state, not the stale card.
+      var currentProfiles = const <IndexerProfile>[];
+      try {
+        currentProfiles = await _indexerStore.loadProfiles();
+      } catch (_) {}
+      if (!mounted) return;
+      final current = currentProfiles
+          .where((item) => item.id == profile.id)
+          .toList(growable: false);
+      setState(() {
+        if (currentProfiles.isNotEmpty) _indexerProfiles = currentProfiles;
+        if (_editingIndexerId == profile.id &&
+            enabledRevision == _indexerEnabledRevision(profile.id)) {
+          _indexerJoinSearches = current.isEmpty
+              ? profile.enabled
+              : current.first.enabled;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).settingsSaveFailed('$error'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteIndexerAccount([String? accountId]) =>
+      _serializeIndexerUi(() => _deleteIndexerAccountUnsafe(accountId));
+
+  Future<void> _deleteIndexerAccountUnsafe([String? accountId]) async {
+    final id = accountId ?? _editingIndexerId;
     if (id == null || _indexerProfiles.isEmpty) return;
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
@@ -512,45 +664,66 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
     final profiles = await _indexerStore.loadProfiles();
     if (!mounted) return;
-    setState(() {
-      _indexerProfiles = profiles;
-      _editingIndexerId = profiles.isEmpty
-          ? null
-          : (profiles.firstWhere(
+    final editing = profiles.isEmpty
+        ? null
+        : profiles.firstWhere(
+            (profile) => profile.id == _editingIndexerId,
+            orElse: () => profiles.firstWhere(
               (profile) => profile.searchable,
               orElse: () => profiles.first,
-            )).id;
-      _fillIndexerForm(
-        profiles.isEmpty
-            ? null
-            : profiles.firstWhere(
-                (profile) => profile.id == _editingIndexerId,
-                orElse: () => profiles.first,
-              ),
-      );
+            ),
+          );
+    setState(() {
+      _indexerProfiles = profiles;
+      _indexerEditGeneration++;
+      _editingIndexerId = editing?.id;
+      _fillIndexerForm(editing);
     });
   }
 
-  Future<void> _saveIndexer() async {
-    if (_savingIndexer) return;
-    if (!_indexerFormKey.currentState!.validate()) return;
+  Future<void> _saveIndexer() {
+    if (_savingIndexer) return Future<void>.value();
+    if (!_indexerFormKey.currentState!.validate()) {
+      return Future<void>.value();
+    }
+    // Capture the clicked profile before queuing. A later Edit must not change
+    // what this Save writes or let repeated taps enqueue duplicate writes.
+    final profile = IndexerProfile(
+      id: _editingIndexerId ?? IndexerProfile.newId(),
+      label: _indexerLabelController.text.trim(),
+      baseUrl: _indexerUrlController.text.trim(),
+      apiKey: _indexerApiKeyController.text.trim(),
+      enabled: _indexerJoinSearches,
+    );
     setState(() {
       _savingIndexer = true;
       _obscureApiKey = true;
     });
+    final wasNew = _editingIndexerId == null;
+    final generation = _indexerEditGeneration;
+    final enabledKey = _editingIndexerId ?? _newAccountSentinel;
+    final enabledRevision = _indexerEnabledRevision(enabledKey);
+    return _serializeIndexerUi(
+      () => _saveIndexerUnsafe(
+        profile,
+        wasNew,
+        generation,
+        enabledKey,
+        enabledRevision,
+      ),
+    );
+  }
+
+  Future<void> _saveIndexerUnsafe(
+    IndexerProfile profile,
+    bool wasNew,
+    int generation,
+    String enabledKey,
+    int enabledRevision,
+  ) async {
     var saved = false;
-    // Yeni-indexer kipinde kayıt yeni kimlikle oluşturulur.
-    final id = _editingIndexerId ?? IndexerProfile.newId();
     try {
-      await _indexerStore.saveProfile(
-        IndexerProfile(
-          id: id,
-          label: _indexerLabelController.text.trim(),
-          baseUrl: _indexerUrlController.text.trim(),
-          apiKey: _indexerApiKeyController.text.trim(),
-          enabled: _indexerJoinSearches,
-        ),
-      );
+      await _indexerStore.saveProfile(profile);
       saved = true;
     } catch (e) {
       if (!mounted) return;
@@ -568,7 +741,25 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (mounted) {
         setState(() {
           _indexerProfiles = profiles;
-          _editingIndexerId = id;
+          // Keep a different New/Edit selection while this Save was queued.
+          // Only the same still-new editing session adopts the created ID.
+          final sameEditingSession = wasNew
+              ? _editingIndexerId == null &&
+                    generation == _indexerEditGeneration
+              : _editingIndexerId == profile.id;
+          if (wasNew && sameEditingSession) {
+            _editingIndexerId = profile.id;
+            _indexerEnabledRevisions[profile.id] = _indexerEnabledRevision(
+              enabledKey,
+            );
+          }
+          // A failed earlier toggle may have rolled the form back before this
+          // queued Save ran. Restore the saved value only while the same
+          // profile and enabled intent are still current.
+          if (sameEditingSession &&
+              enabledRevision == _indexerEnabledRevision(enabledKey)) {
+            _indexerJoinSearches = profile.enabled;
+          }
         });
       }
     } catch (_) {}
@@ -802,6 +993,38 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted || !saved) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(AppLocalizations.of(context).settingsSaved)),
+    );
+  }
+
+  Widget _buildVersionSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return _SettingsCard(
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.info_outline_rounded),
+          title: Text(l10n.settingsVersionTitle),
+          subtitle: Text(
+            _installedVersion.isEmpty
+                ? l10n.settingsVersionLoading
+                : l10n.settingsVersionValue(_installedVersion),
+          ),
+          trailing: !showSettingsUpdateCheck()
+              ? null
+              : FilledButton.icon(
+                  onPressed: _checkingForUpdate ? null : _checkForUpdate,
+                  icon: _checkingForUpdate
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 1.8),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(
+                    _checkingForUpdate ? l10n.updateChecking : l10n.updateCheck,
+                  ),
+                ),
+        ),
+      ],
     );
   }
 
@@ -1677,7 +1900,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     _providerLabelFocusNode.dispose();
     _indexerLabelFocusNode.dispose();
     _providerDeleteFocusNode.dispose();
-    _indexerDeleteFocusNode.dispose();
     _tmdbApiKeyController
       ..clear()
       ..dispose();
@@ -1821,6 +2043,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                         const SizedBox(height: 14),
                       ],
+                      _buildVersionSection(context),
+                      const SizedBox(height: 14),
                       _buildWebSection(context),
                       if (widget.uiPreferences case final prefs?) ...[
                         _buildPlaybackSection(context, prefs),
@@ -2078,60 +2302,93 @@ class _SettingsScreenState extends State<SettingsScreen>
                         key: _indexerFormKey,
                         child: Column(
                           children: [
+                            for (final profile in _indexerProfiles) ...[
+                              _SettingsCard(
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              profile.displayName,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            if (profile.baseUrl.isNotEmpty)
+                                              Text(
+                                                profile.baseUrl,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(height: 1.3),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip:
+                                            l10n.settingsIndexerEditTooltip,
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 19,
+                                        ),
+                                        onPressed: () =>
+                                            _onIndexerAccountChanged(
+                                              profile.id,
+                                            ),
+                                      ),
+                                      IconButton(
+                                        tooltip:
+                                            l10n.settingsAccountDeleteTooltip,
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 19,
+                                        ),
+                                        onPressed: () =>
+                                            _deleteIndexerAccount(profile.id),
+                                      ),
+                                    ],
+                                  ),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(l10n.settingsIndexerJoinLabel),
+                                    subtitle: Text(
+                                      l10n.settingsIndexerJoinHint,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(height: 1.3),
+                                    ),
+                                    value: profile.enabled,
+                                    onChanged: (value) =>
+                                        _setIndexerEnabled(profile, value),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _onIndexerAccountChanged(
+                                  _newAccountSentinel,
+                                ),
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: Text(l10n.settingsIndexerNew),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
                             _SettingsCard(
                               children: [
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Expanded(
-                                      child: DropdownButtonFormField<String>(
-                                        initialValue:
-                                            _editingIndexerId ??
-                                            _newAccountSentinel,
-                                        decoration: InputDecoration(
-                                          labelText:
-                                              l10n.settingsIndexerAccountLabel,
-                                          prefixIcon: const Icon(
-                                            Icons.travel_explore_rounded,
-                                            size: 19,
-                                          ),
-                                        ),
-                                        items: [
-                                          for (final profile
-                                              in _indexerProfiles)
-                                            DropdownMenuItem(
-                                              value: profile.id,
-                                              child: Text(profile.displayName),
-                                            ),
-                                          DropdownMenuItem(
-                                            value: _newAccountSentinel,
-                                            child: Text(
-                                              l10n.settingsIndexerNew,
-                                            ),
-                                          ),
-                                        ],
-                                        onChanged: _onIndexerAccountChanged,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    IconButton(
-                                      focusNode: _indexerDeleteFocusNode,
-                                      tooltip:
-                                          l10n.settingsAccountDeleteTooltip,
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                      ),
-                                      // Yeni-indexer kipinde silinecek kayıt yok.
-                                      onPressed:
-                                          _editingIndexerId == null ||
-                                              _indexerProfiles.isEmpty
-                                          ? null
-                                          : _deleteIndexerAccount,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
                                 TvDpadTextField(
                                   controller: _indexerLabelController,
                                   focusNode: _indexerLabelFocusNode,
@@ -2157,9 +2414,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                                         ?.copyWith(height: 1.3),
                                   ),
                                   value: _indexerJoinSearches,
-                                  onChanged: (value) => setState(
-                                    () => _indexerJoinSearches = value,
-                                  ),
+                                  onChanged: (value) => setState(() {
+                                    // Invalidate an older card-toggle
+                                    // completion so it cannot undo this newer
+                                    // form choice before Save is pressed.
+                                    _nextIndexerEnabledRevision(
+                                      _editingIndexerId ?? _newAccountSentinel,
+                                    );
+                                    _indexerJoinSearches = value;
+                                  }),
                                 ),
                               ],
                             ),

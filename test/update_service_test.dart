@@ -111,12 +111,35 @@ void main() {
       expect(await service.checkForUpdate(), isNull);
     });
 
+    test('manuel denetim atlanmış sürümü de döndürebilir', () async {
+      final storage = _MemoryPreferenceStorage()
+        ..values['zanzibarr.update.skipped_version'] = '9.9.9';
+      final service = UpdateService(
+        client: _clientWith(_releaseJson(tag: 'v9.9.9')),
+        storage: storage,
+      );
+      expect(await service.checkForUpdate(), isNull);
+      final manual = await service.checkForUpdate(includeSkipped: true);
+      expect(manual?.version, '9.9.9');
+    });
+
     test('HTTP hatası sessizce null döner', () async {
       final service = UpdateService(
         client: _clientWith({'error': 'boom'}, status: 500),
         storage: _MemoryPreferenceStorage(),
       );
       expect(await service.checkForUpdate(), isNull);
+    });
+
+    test('manuel denetim HTTP hatasını güncel durumdan ayırır', () async {
+      final service = UpdateService(
+        client: _clientWith({'error': 'boom'}, status: 500),
+        storage: _MemoryPreferenceStorage(),
+      );
+      await expectLater(
+        service.checkForUpdate(throwOnError: true),
+        throwsA(isA<UpdateCheckException>()),
+      );
     });
 
     test('bozuk JSON sessizce null döner', () async {

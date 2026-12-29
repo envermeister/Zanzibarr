@@ -86,6 +86,15 @@ class ReleaseInfo {
   }
 }
 
+class UpdateCheckException implements Exception {
+  const UpdateCheckException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Güncelleme kontrolü ve indirme/kurulum akışı.
 ///
 /// Android'de APK indirilip sistem paket yükleyicisiyle kurulur; diğer
@@ -110,19 +119,43 @@ class UpdateService {
   }
 
   /// Yeni sürüm varsa ve kullanıcı onu atlamadıysa bilgisini döndürür.
-  Future<ReleaseInfo?> checkForUpdate() async {
+  /// Manual Settings checks may include a previously skipped release.
+  Future<ReleaseInfo?> checkForUpdate({
+    bool includeSkipped = false,
+    bool throwOnError = false,
+  }) async {
     final current = await currentVersion();
     final response = await _client
         .get(Uri.parse(releasesApiUrl), headers: httpUserAgentHeaders)
         .timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) return null;
-    final latest = ReleaseInfo.fromJson(jsonDecode(response.body));
-    if (latest == null) return null;
+    if (response.statusCode != 200) {
+      if (throwOnError) {
+        throw UpdateCheckException(
+          'GitHub returned HTTP ${response.statusCode}',
+        );
+      }
+      return null;
+    }
+    final ReleaseInfo? latest;
+    try {
+      latest = ReleaseInfo.fromJson(jsonDecode(response.body));
+    } on FormatException {
+      if (throwOnError) {
+        throw const UpdateCheckException('Invalid release response');
+      }
+      return null;
+    }
+    if (latest == null) {
+      if (throwOnError) {
+        throw const UpdateCheckException('Invalid release response');
+      }
+      return null;
+    }
     if (ReleaseInfo.compareVersions(latest.version, current) <= 0) {
       return null;
     }
     final skipped = await _storage.read(_skippedVersionKey);
-    if (skipped == latest.version) return null;
+    if (!includeSkipped && skipped == latest.version) return null;
     return latest;
   }
 

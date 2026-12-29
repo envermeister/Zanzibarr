@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -53,7 +54,8 @@ class IndexerProfile {
   /// Aramaya katılabilir mi: hem açık hem tam yapılandırılmış olmalı.
   bool get searchable => enabled && isComplete;
 
-  IndexerSettings get settings => IndexerSettings(baseUrl: baseUrl, apiKey: apiKey);
+  IndexerSettings get settings =>
+      IndexerSettings(baseUrl: baseUrl, apiKey: apiKey);
 
   /// Listelerde gösterilen ad: etiket boşsa URL' nin host'u.
   String get displayName {
@@ -65,12 +67,12 @@ class IndexerProfile {
   }
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'label': label,
-        'baseUrl': baseUrl,
-        'apiKey': apiKey,
-        'enabled': enabled,
-      };
+    'id': id,
+    'label': label,
+    'baseUrl': baseUrl,
+    'apiKey': apiKey,
+    'enabled': enabled,
+  };
 
   /// JSON'dan profili çözer; eksik/bozuk kayıtlar null döner (silinir).
   static IndexerProfile? fromJson(Object? json) {
@@ -104,9 +106,19 @@ class IndexerProfile {
 /// varsayılan profile taşınır (veri kaybı yok).
 class IndexerSettingsStore {
   IndexerSettingsStore({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
+
+  /// Every store instance shares one write queue, so profile updates cannot
+  /// interleave read-modify-write cycles and silently restore stale accounts.
+  static Future<void> _writeTail = Future<void>.value();
+
+  static Future<T> _serialize<T>(Future<T> Function() action) {
+    final result = _writeTail.then((_) => action());
+    _writeTail = result.then<void>((_) {}, onError: (error, stackTrace) {});
+    return result;
+  }
 
   // Eski (tek indexer) anahtarları: göç ve geriye uyumluluk için kalır.
   static const _kBaseUrl = 'indexer.baseUrl';
@@ -117,7 +129,11 @@ class IndexerSettingsStore {
 
   /// Kayıtlı tüm indexer profilleri. Depo boşsa eski tek-indexer
   /// anahtarlarından (varsa) otomatik göç yapılır.
-  Future<List<IndexerProfile>> loadProfiles() async {
+  Future<List<IndexerProfile>> loadProfiles() => _serialize(_loadProfiles);
+
+  /// Internal read used while the write lock is already held. Public callers
+  /// use [loadProfiles], which also serializes the legacy migration write.
+  Future<List<IndexerProfile>> _loadProfiles() async {
     final raw = await _storage.read(key: _kProfiles);
     final profiles = _decode(raw);
     if (profiles.isNotEmpty || (raw != null && raw.isNotEmpty)) return profiles;
@@ -147,15 +163,17 @@ class IndexerSettingsStore {
     final profiles = await loadProfiles();
     if (profiles.isEmpty) return const IndexerSettings();
     return (profiles.firstWhere(
-          (profile) => profile.searchable,
-          orElse: () => profiles.first,
-        ))
-        .settings;
+      (profile) => profile.searchable,
+      orElse: () => profiles.first,
+    )).settings;
   }
 
   /// Profili kaydeder (yeni ise ekler, varsa günceller).
-  Future<void> saveProfile(IndexerProfile profile) async {
-    final profiles = await loadProfiles();
+  Future<void> saveProfile(IndexerProfile profile) =>
+      _serialize(() => _saveProfile(profile));
+
+  Future<void> _saveProfile(IndexerProfile profile) async {
+    final profiles = await _loadProfiles();
     final index = profiles.indexWhere((existing) => existing.id == profile.id);
     final updated = profiles.toList();
     if (index >= 0) {
@@ -171,15 +189,38 @@ class IndexerSettingsStore {
 
   /// Replaces the complete list with one secure-storage write, preserving the
   /// caller's order and enabled flags for parallel multi-indexer searches.
-  Future<void> replaceProfiles(List<IndexerProfile> profiles) async {
-    await _storage.write(
+  Future<void> replaceProfiles(List<IndexerProfile> profiles) => _serialize(
+    () => _storage.write(
       key: _kProfiles,
       value: jsonEncode(profiles.map((p) => p.toJson()).toList()),
-    );
-  }
+    ),
+  );
 
-  Future<void> deleteProfile(String id) async {
-    final profiles = await loadProfiles();
+  /// Applies only the enabled flag to the latest stored profile. A deleted
+  /// profile is never resurrected and concurrent URL/API-key edits are kept.
+  Future<void> setProfileEnabled(String id, bool enabled) =>
+      _serialize(() async {
+        final profiles = await _loadProfiles();
+        final index = profiles.indexWhere((profile) => profile.id == id);
+        if (index < 0) return;
+        final current = profiles[index];
+        if (current.enabled == enabled) return;
+        final updated = profiles.toList();
+        updated[index] = IndexerProfile(
+          id: current.id,
+          label: current.label,
+          baseUrl: current.baseUrl,
+          apiKey: current.apiKey,
+          enabled: enabled,
+        );
+        await _storage.write(
+          key: _kProfiles,
+          value: jsonEncode(updated.map((p) => p.toJson()).toList()),
+        );
+      });
+
+  Future<void> deleteProfile(String id) => _serialize(() async {
+    final profiles = await _loadProfiles();
     final updated = profiles
         .where((profile) => profile.id != id)
         .toList(growable: false);
@@ -187,28 +228,30 @@ class IndexerSettingsStore {
       key: _kProfiles,
       value: jsonEncode(updated.map((p) => p.toJson()).toList()),
     );
-  }
+  });
 
   /// Eski tek-indexer API'si (geriye uyumluluk): ilk profili günceller;
   /// hiç profil yoksa yeni varsayılan profil oluşturur.
-  Future<void> save(IndexerSettings settings) async {
-    final profiles = await loadProfiles();
+  Future<void> save(IndexerSettings settings) => _serialize(() async {
+    final profiles = await _loadProfiles();
     final id = profiles.isEmpty ? _migrationProfileId : profiles.first.id;
-    await saveProfile(IndexerProfile(
-      id: id,
-      // İlk profil güncellenirken etiket ve açık bayrağı korunur.
-      label: profiles.isEmpty ? '' : profiles.first.label,
-      baseUrl: settings.baseUrl,
-      apiKey: settings.apiKey,
-      enabled: profiles.isEmpty ? true : profiles.first.enabled,
-    ));
-  }
+    await _saveProfile(
+      IndexerProfile(
+        id: id,
+        // İlk profil güncellenirken etiket ve açık bayrağı korunur.
+        label: profiles.isEmpty ? '' : profiles.first.label,
+        baseUrl: settings.baseUrl,
+        apiKey: settings.apiKey,
+        enabled: profiles.isEmpty ? true : profiles.first.enabled,
+      ),
+    );
+  });
 
-  Future<void> clear() async {
+  Future<void> clear() => _serialize(() async {
     for (final key in [_kBaseUrl, _kApiKey, _kProfiles]) {
       await _storage.delete(key: key);
     }
-  }
+  });
 
   /// Eski (tek indexer) anahtarlarından ayarları okur.
   Future<IndexerSettings> _loadLegacy() async {

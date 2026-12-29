@@ -1832,6 +1832,54 @@ abstract class AppLocalizations {
   /// **'＋ New indexer…'**
   String get settingsIndexerNew;
 
+  /// No description provided for @settingsIndexerEditTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit indexer'**
+  String get settingsIndexerEditTooltip;
+
+  /// No description provided for @settingsVersionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed version'**
+  String get settingsVersionTitle;
+
+  /// No description provided for @settingsVersionLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading…'**
+  String get settingsVersionLoading;
+
+  /// No description provided for @settingsVersionValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Zanzibarr v{version}'**
+  String settingsVersionValue(String version);
+
+  /// No description provided for @updateCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for updates'**
+  String get updateCheck;
+
+  /// No description provided for @updateChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get updateChecking;
+
+  /// No description provided for @updateNone.
+  ///
+  /// In en, this message translates to:
+  /// **'You are using the latest version.'**
+  String get updateNone;
+
+  /// No description provided for @updateCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for updates: {error}'**
+  String updateCheckFailed(String error);
+
   /// No description provided for @settingsIndexerJoinLabel.
   ///
   /// In en, this message translates to:

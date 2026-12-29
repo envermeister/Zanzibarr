@@ -332,6 +332,7 @@
     <ul class="road">
       <li class="done"><b>Browser-aware, live web settings</b> — the editor follows the phone or PC's <code>Accept-Language</code> preference. Mobile saves now also refresh the visible TV settings and the current search configuration immediately—even while the player covers Search—so new NNTP/indexer accounts are reflected without reopening the app.</li>
       <li class="done"><b>Physical QR confirmation</b> — the reporter successfully scanned the code and saved TMDB settings on Shield TV Pro; this update addresses the browser-language and account-synchronization observations.</li>
+      <li class="done"><b>Separate indexer cards + installed version & updates</b> — every indexer has its own Settings card with search participation, Edit and Delete. The NNTP provider dropdown only selects the account to edit; Save makes it the streaming provider. Settings also shows the installed version and checks for updates on supported platforms.</li>
       <li class="done"><b>Desktop video download</b> — Windows, macOS and Linux can save the complete decoded video to a user-selected destination with real progress, cancellation and partial-file protection.</li>
       <li class="done"><b>Persistent Android external player</b> — choose Just Player, VLC or another installed app once. New streams hand off directly before mpv starts, with loopback-only sharing and package revalidation.</li>
       <li class="done"><b>QR settings pairing</b> — render the token-bearing web-settings address locally as a QR code after starting the server. No external QR service receives the token.</li>
@@ -624,6 +625,8 @@ createApp({
         { text: 'Individually saved search results — secure-storage records with source-profile validation', done: true },
         { text: 'NZB-verified RAR filtering — fail-open classification and final tap-time guard', done: true },
         { text: 'Desktop video download — user-selected destination, real progress, cancellation and partial-file protection', done: true },
+        { text: 'Separate indexer cards — per-profile URL, search participation, Edit and Delete with race-safe writes', done: true },
+        { text: 'Installed version + manual update check — shared OTA dialog on desktop and Android/Shield; native TV shows version only', done: true },
         { text: 'Optional token-gated phone/PC settings editor with masked secrets and rollback', done: true },
         { text: 'Legacy single-account migration — final-profile deletion no longer resurrects credentials', done: true },
         { text: 'Low-memory Android TV playback + bounded lazy prefetch', done: true },

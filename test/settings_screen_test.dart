@@ -15,6 +15,7 @@ import 'package:zanzibarr/settings/settings_changes.dart';
 import 'package:zanzibarr/settings/settings_screen.dart';
 import 'package:zanzibarr/settings/ui_preferences.dart';
 import 'package:zanzibarr/settings/web_settings_server.dart';
+import 'package:zanzibarr/update/update_service.dart';
 
 import 'l10n_test_helper.dart';
 
@@ -62,6 +63,37 @@ class _FakeIndexerStore extends IndexerSettingsStore {
 
   @override
   Future<List<IndexerProfile>> loadProfiles() async => profiles;
+
+  @override
+  Future<void> saveProfile(IndexerProfile profile) async {
+    final index = profiles.indexWhere((item) => item.id == profile.id);
+    final updated = profiles.toList();
+    if (index >= 0) {
+      updated[index] = profile;
+    } else {
+      updated.add(profile);
+    }
+    profiles = updated;
+  }
+
+  @override
+  Future<void> setProfileEnabled(String id, bool enabled) async {
+    profiles = profiles.map((item) {
+      if (item.id != id) return item;
+      return IndexerProfile(
+        id: item.id,
+        label: item.label,
+        baseUrl: item.baseUrl,
+        apiKey: item.apiKey,
+        enabled: enabled,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<void> deleteProfile(String id) async {
+    profiles = profiles.where((item) => item.id != id).toList();
+  }
 }
 
 class _GatedProviderStore extends _FakeStore {
@@ -75,6 +107,57 @@ class _GatedProviderStore extends _FakeStore {
       return gate.future;
     }
     return super.loadProfiles();
+  }
+}
+
+class _FakeUpdateService extends UpdateService {
+  _FakeUpdateService(this.version, this.release);
+
+  final String version;
+  final ReleaseInfo? release;
+  var checks = 0;
+
+  @override
+  Future<String> currentVersion() async => version;
+
+  @override
+  Future<ReleaseInfo?> checkForUpdate({
+    bool includeSkipped = false,
+    bool throwOnError = false,
+  }) async {
+    checks++;
+    return release;
+  }
+
+  @override
+  bool get canAutoInstall => false;
+}
+
+ReleaseInfo _updateRelease() => const ReleaseInfo(
+  tag: 'v9.9.9',
+  version: '9.9.9',
+  notes: 'Test release notes',
+  pageUrl: 'https://example.com/release',
+  assets: {},
+);
+
+class _GatedIndexerStore extends _FakeIndexerStore {
+  Completer<void>? nextEnable;
+  Object? nextEnableError;
+
+  @override
+  Future<void> setProfileEnabled(String id, bool enabled) {
+    final gate = nextEnable;
+    if (gate != null) {
+      nextEnable = null;
+      return gate.future.then((_) {
+        final error = nextEnableError;
+        nextEnableError = null;
+        if (error != null) throw error;
+        return super.setProfileEnabled(id, enabled);
+      });
+    }
+    return super.setProfileEnabled(id, enabled);
   }
 }
 
@@ -277,6 +360,379 @@ void main() {
     );
   });
 
+  testWidgets('indexer profilleri ayrı kartlar olarak yönetilir', (
+    tester,
+  ) async {
+    final indexerStore = _FakeIndexerStore()
+      ..profiles = const [
+        IndexerProfile(
+          id: 'one',
+          label: 'First indexer',
+          baseUrl: 'https://one.example/api',
+          apiKey: 'one-key',
+        ),
+        IndexerProfile(
+          id: 'two',
+          label: 'Second indexer',
+          baseUrl: 'https://two.example/api',
+          apiKey: 'two-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('First indexer'), findsNWidgets(2));
+    expect(find.text('Second indexer'), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsNWidgets(2));
+    // The only remaining String dropdown is the NNTP provider editor.
+    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pumpAndSettle();
+    expect(indexerStore.profiles.first.enabled, isFalse);
+
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sil'));
+    await tester.pumpAndSettle();
+    expect(indexerStore.profiles.single.id, 'one');
+  });
+
+  testWidgets('kuyruktaki Save tıklama anındaki profili yazar', (tester) async {
+    final gate = Completer<void>();
+    final indexerStore = _GatedIndexerStore()
+      ..nextEnable = gate
+      ..profiles = const [
+        IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://a.example/api',
+          apiKey: 'a-key',
+        ),
+        IndexerProfile(
+          id: 'b',
+          baseUrl: 'https://b.example/api',
+          apiKey: 'b-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pump();
+    await tester.tap(find.text("Indexer'ı kaydet"));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.edit_outlined).last);
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    final first = indexerStore.profiles.firstWhere((p) => p.id == 'a');
+    final second = indexerStore.profiles.firstWhere((p) => p.id == 'b');
+    expect(first.baseUrl, 'https://a.example/api');
+    expect(first.apiKey, 'a-key');
+    expect(first.enabled, isFalse);
+    expect(second.baseUrl, 'https://b.example/api');
+    expect(second.apiKey, 'b-key');
+  });
+
+  testWidgets('başka kart toggle edilirken Save aktif formu etkilemez', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final indexerStore = _GatedIndexerStore()
+      ..nextEnable = gate
+      ..profiles = const [
+        IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://a.example/api',
+          apiKey: 'a-key',
+        ),
+        IndexerProfile(
+          id: 'b',
+          baseUrl: 'https://b.example/api',
+          apiKey: 'b-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.edit_outlined).last);
+    await tester.pump();
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pump();
+    await tester.tap(find.text("Indexer'ı kaydet"));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'a').enabled,
+      isFalse,
+    );
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'b').enabled,
+      isTrue,
+    );
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'b').baseUrl,
+      'https://b.example/api',
+    );
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'b').apiKey,
+      'b-key',
+    );
+  });
+
+  testWidgets('Save sonrası Yeni indexer seçimi completion ile bozulmaz', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final indexerStore = _GatedIndexerStore()
+      ..nextEnable = gate
+      ..profiles = const [
+        IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://a.example/api',
+          apiKey: 'a-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pump();
+    await tester.tap(find.text("Indexer'ı kaydet"));
+    await tester.pump();
+    await tester.tap(find.text('＋ Yeni indexer…'));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.widgetWithText(TextFormField, 'https://a.example/api'),
+      findsNothing,
+    );
+    await tester.tap(find.text("Indexer'ı kaydet"));
+    await tester.pumpAndSettle();
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'a').baseUrl,
+      'https://a.example/api',
+    );
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'a').apiKey,
+      'a-key',
+    );
+  });
+
+  testWidgets('kuyruktaki ikinci toggle Save snapshotına hemen yansır', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final indexerStore = _GatedIndexerStore()
+      ..nextEnable = gate
+      ..profiles = const [
+        IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://a.example/api',
+          apiKey: 'a-key',
+        ),
+        IndexerProfile(
+          id: 'b',
+          baseUrl: 'https://b.example/api',
+          apiKey: 'b-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.edit_outlined).last);
+    await tester.pump();
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pump();
+    await tester.tap(find.byType(SwitchListTile).at(1));
+    await tester.pump();
+    await tester.tap(find.text("Indexer'ı kaydet"));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'a').enabled,
+      isFalse,
+    );
+    final second = indexerStore.profiles.firstWhere((p) => p.id == 'b');
+    expect(second.enabled, isFalse);
+    expect(second.baseUrl, 'https://b.example/api');
+    expect(second.apiKey, 'b-key');
+  });
+
+  testWidgets('eski toggle completion yeni form enabled seçimini ezmez', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final indexerStore = _GatedIndexerStore()
+      ..nextEnable = gate
+      ..profiles = const [
+        IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://a.example/api',
+          apiKey: 'a-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pump();
+    await tester.tap(find.byType(SwitchListTile).at(1));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile).at(1)).value,
+      isTrue,
+    );
+    await tester.tap(find.text("Indexer'ı kaydet"));
+    await tester.pumpAndSettle();
+    expect(indexerStore.profiles.single.enabled, isTrue);
+  });
+
+  testWidgets('ilgisiz toggle başarısız işlemin rollbackını engellemez', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final indexerStore = _GatedIndexerStore()
+      ..nextEnable = gate
+      ..nextEnableError = StateError('toggle failed')
+      ..profiles = const [
+        IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://a.example/api',
+          apiKey: 'a-key',
+        ),
+        IndexerProfile(
+          id: 'b',
+          baseUrl: 'https://b.example/api',
+          apiKey: 'b-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pump();
+    await tester.tap(find.byType(SwitchListTile).at(1));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'a').enabled,
+      isTrue,
+    );
+    expect(
+      indexerStore.profiles.firstWhere((p) => p.id == 'b').enabled,
+      isFalse,
+    );
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile).at(2)).value,
+      isTrue,
+    );
+  });
+
+  testWidgets('kapanan ekranın kuyruktaki Save işlemi başlamaz', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final indexerStore = _GatedIndexerStore()
+      ..nextEnable = gate
+      ..profiles = const [
+        IndexerProfile(
+          id: 'a',
+          baseUrl: 'https://a.example/api',
+          apiKey: 'a-key',
+        ),
+      ];
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), indexerStore: indexerStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pump();
+    await tester.tap(find.text("Indexer'ı kaydet"));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(indexerStore.profiles.single.baseUrl, 'https://a.example/api');
+    expect(indexerStore.profiles.single.apiKey, 'a-key');
+    expect(indexerStore.profiles.single.enabled, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('native TV yalnız sürümü gösterir, OTA düğmesini gizler', () {
+    expect(showSettingsUpdateCheck('tizen'), isFalse);
+    expect(showSettingsUpdateCheck('webos'), isFalse);
+    expect(showSettingsUpdateCheck(), isTrue);
+  });
+
+  testWidgets('kurulu sürüm ve güncelleme diyalogu gösterilir', (tester) async {
+    final updateService = _FakeUpdateService('2.5.0', _updateRelease());
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), updateService: updateService),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Zanzibarr v2.5.0'), findsOneWidget);
+    await tester.tap(find.text('Güncellemeleri denetle'));
+    await tester.pumpAndSettle();
+
+    expect(updateService.checks, 1);
+    expect(find.text('Güncelleme mevcut'), findsOneWidget);
+    expect(find.text('Test release notes'), findsOneWidget);
+  });
+
+  testWidgets('yeni sürüm yoksa güncel durum mesajı gösterilir', (
+    tester,
+  ) async {
+    final updateService = _FakeUpdateService('2.5.0', null);
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), updateService: updateService),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Güncellemeleri denetle'));
+    await tester.pumpAndSettle();
+    expect(find.text('En güncel sürümü kullanıyorsunuz.'), findsOneWidget);
+  });
+
   testWidgets('Boş sunucu adresi kaydı engelliyor', (tester) async {
     final store = _FakeStore();
     _tallSurface(tester);
@@ -337,6 +793,8 @@ void main() {
     expect(find.widgetWithText(TextFormField, 'yedek-user'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'ev-user'), findsNothing);
 
+    // Seçim yalnız formu değiştirir; aktif yayın hesabı henüz aynıdır.
+    expect(store.activeId, 'a');
     // Kaydet seçilen hesabı günceller ve aktif yapar.
     await tester.tap(find.text('Güvenle kaydet'));
     await tester.pumpAndSettle();

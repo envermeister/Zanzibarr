@@ -135,6 +135,16 @@
       "error": { "type": "String" }
     }
   },
+  "@settingsVersionValue": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "@updateCheckFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
   "historyRemoveTooltip": "Geçmişten kaldır",
   "historyRemaining": "{time} kaldı",
   "@historyRemaining": {
@@ -336,6 +346,14 @@
   "settingsIndexerAccountLabel": "Indexer",
   "settingsIndexerNameLabel": "Indexer adı",
   "settingsIndexerNew": "＋ Yeni indexer…",
+  "settingsIndexerEditTooltip": "Indexer'ı düzenle",
+  "settingsVersionTitle": "Kurulu sürüm",
+  "settingsVersionLoading": "Yükleniyor…",
+  "settingsVersionValue": "Zanzibarr v{version}",
+  "updateCheck": "Güncellemeleri denetle",
+  "updateChecking": "Denetleniyor…",
+  "updateNone": "En güncel sürümü kullanıyorsunuz.",
+  "updateCheckFailed": "Güncellemeler denetlenemedi: {error}",
   "settingsIndexerJoinLabel": "Aramalara katıl",
   "settingsIndexerJoinHint": "Aramalar açık durumdaki tüm indexer'ları paralel sorgular ve sonuçları birleştirir.",
   "settingsIndexerProxyHint": "Prowlarr / NZBHydra2: Newznab-uyumlu API adreslerini ekleyin (ör. http://prowlarr:9696/prowlarr/1/api ya da http://hydra:5075/api) ve uygulama API anahtarını girin.",
