@@ -81,6 +81,36 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
+  String get downloadMediaTooltip => 'Videoyu bu cihaza indir';
+
+  @override
+  String get downloadConfirmButton => 'İndir';
+
+  @override
+  String get downloadDialogTitle => 'Video indiriliyor';
+
+  @override
+  String get downloadDescription =>
+      'Çözülmüş videonun tamamı Usenet\'ten alınıp cihazınıza kaydedilecek. Dosya boyutu kadar veri kullanabilir.';
+
+  @override
+  String get downloadCancel => 'İndirmeyi iptal et';
+
+  @override
+  String downloadCompleted(String path) {
+    return 'Video şuraya kaydedildi: $path';
+  }
+
+  @override
+  String get downloadCancelled =>
+      'İndirme iptal edildi. Eksik veri temizlendi.';
+
+  @override
+  String downloadFailed(String error) {
+    return 'İndirme başarısız: $error';
+  }
+
+  @override
   String get sharpeningLabel => 'Keskinleştirme';
 
   @override

@@ -21,6 +21,14 @@
   "openExternalPlayer": "Harici oynatıcıda aç",
   "externalPlayerOpened": "Harici oynatıcıda açıldı. Yerel oynatma duraklatıldı.",
   "externalPlayerOpenFailed": "Harici oynatıcı açılamadı: {error}",
+  "downloadMediaTooltip": "Videoyu bu cihaza indir",
+  "downloadConfirmButton": "İndir",
+  "downloadDialogTitle": "Video indiriliyor",
+  "downloadDescription": "Çözülmüş videonun tamamı Usenet'ten alınıp cihazınıza kaydedilecek. Dosya boyutu kadar veri kullanabilir.",
+  "downloadCancel": "İndirmeyi iptal et",
+  "downloadCompleted": "Video şuraya kaydedildi: {path}",
+  "downloadCancelled": "İndirme iptal edildi. Eksik veri temizlendi.",
+  "downloadFailed": "İndirme başarısız: {error}",
   "sharpeningLabel": "Keskinleştirme",
   "frameInterpolationLabel": "Kare aradeğerleme",
   "@browserOpenFailed": {
@@ -29,6 +37,16 @@
     }
   },
   "@externalPlayerOpenFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "@downloadCompleted": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "@downloadFailed": {
     "placeholders": {
       "error": { "type": "String" }
     }

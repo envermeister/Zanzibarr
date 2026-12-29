@@ -248,6 +248,54 @@ abstract class AppLocalizations {
   /// **'Could not open external player: {error}'**
   String externalPlayerOpenFailed(String error);
 
+  /// No description provided for @downloadMediaTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Download video to this device'**
+  String get downloadMediaTooltip;
+
+  /// No description provided for @downloadConfirmButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get downloadConfirmButton;
+
+  /// No description provided for @downloadDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading video'**
+  String get downloadDialogTitle;
+
+  /// No description provided for @downloadDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The full decoded video will be fetched from Usenet and saved to your device. This can use as much data as the file size.'**
+  String get downloadDescription;
+
+  /// No description provided for @downloadCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel download'**
+  String get downloadCancel;
+
+  /// No description provided for @downloadCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Video saved to {path}'**
+  String downloadCompleted(String path);
+
+  /// No description provided for @downloadCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Download canceled. Incomplete data was removed.'**
+  String get downloadCancelled;
+
+  /// No description provided for @downloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Download failed: {error}'**
+  String downloadFailed(String error);
+
   /// No description provided for @sharpeningLabel.
   ///
   /// In en, this message translates to:

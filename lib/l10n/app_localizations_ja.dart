@@ -80,6 +80,36 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get downloadMediaTooltip => 'Download video to this device';
+
+  @override
+  String get downloadConfirmButton => 'Download';
+
+  @override
+  String get downloadDialogTitle => 'Downloading video';
+
+  @override
+  String get downloadDescription =>
+      'The full decoded video will be fetched from Usenet and saved to your device. This can use as much data as the file size.';
+
+  @override
+  String get downloadCancel => 'Cancel download';
+
+  @override
+  String downloadCompleted(String path) {
+    return 'Video saved to $path';
+  }
+
+  @override
+  String get downloadCancelled =>
+      'Download canceled. Incomplete data was removed.';
+
+  @override
+  String downloadFailed(String error) {
+    return 'Download failed: $error';
+  }
+
+  @override
   String get sharpeningLabel => 'Sharpening';
 
   @override

@@ -62,6 +62,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     this.onCast,
     this.onOpenBrowser,
     this.onOpenExternalPlayer,
+    this.onDownload,
     this.engineBadge,
     this.onLoadExternalAudio,
     this.onLoadExternalSubtitle,
@@ -93,6 +94,9 @@ class GyuniPlayerChrome extends StatelessWidget {
   /// Aktif loopback stream'i dış tarayıcıda açar; null ise düğme gizlenir.
   final VoidCallback? onOpenBrowser;
   final VoidCallback? onOpenExternalPlayer;
+
+  /// Saves the decoded video to a user-selected desktop destination.
+  final VoidCallback? onDownload;
   final String filename;
   final String status;
   final String? engineBadge;
@@ -236,6 +240,7 @@ class GyuniPlayerChrome extends StatelessWidget {
                           onCast: onCast,
                           onOpenBrowser: onOpenBrowser,
                           onOpenExternalPlayer: onOpenExternalPlayer,
+                          onDownload: onDownload,
                           isPictureInPicture: isPictureInPicture,
                           onClose: onClose,
                           onToggleCanvas: onToggleCanvas,
@@ -448,6 +453,7 @@ class _TopToolbar extends StatelessWidget {
     required this.onCast,
     required this.onOpenBrowser,
     required this.onOpenExternalPlayer,
+    required this.onDownload,
     required this.onClose,
     required this.onToggleCanvas,
     required this.onToggleSubtitleControls,
@@ -469,6 +475,7 @@ class _TopToolbar extends StatelessWidget {
   final VoidCallback? onCast;
   final VoidCallback? onOpenBrowser;
   final VoidCallback? onOpenExternalPlayer;
+  final VoidCallback? onDownload;
   final VoidCallback onClose;
   final VoidCallback onToggleCanvas;
   final VoidCallback onToggleSubtitleControls;
@@ -583,6 +590,12 @@ class _TopToolbar extends StatelessWidget {
                         icon: Icons.play_circle_outline_rounded,
                         tooltip: l10n.openExternalPlayer,
                         onPressed: ready ? onOpenExternalPlayer : null,
+                      ),
+                    if (onDownload != null)
+                      _CompactIconButton(
+                        icon: Icons.download_rounded,
+                        tooltip: l10n.downloadMediaTooltip,
+                        onPressed: ready ? onDownload : null,
                       ),
                     if (pictureInPictureSupported)
                       _CompactIconButton(

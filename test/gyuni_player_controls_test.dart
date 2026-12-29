@@ -21,6 +21,7 @@ Widget _buildChrome({
   ValueChanged<Offset>? onShowAdvancedSettings,
   VoidCallback? onOpenTuning,
   VoidCallback? onOpenExternalPlayer,
+  VoidCallback? onDownload,
   FocusNode? playButtonFocusNode,
   double width = 780,
   double height = 500,
@@ -65,6 +66,7 @@ Widget _buildChrome({
           onShowAdvancedSettings: onShowAdvancedSettings ?? (_) {},
           onOpenTuning: onOpenTuning,
           onOpenExternalPlayer: onOpenExternalPlayer,
+          onDownload: onDownload,
           playButtonFocusNode: playButtonFocusNode,
           onVolumeChanged: onVolumeChanged ?? (_) {},
           onToggleMute: onToggleMute ?? () {},
@@ -298,6 +300,17 @@ void main() {
     await tester.tap(find.byTooltip('Harici oynatıcıda aç'));
     await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
     expect(opens, 1);
+  });
+
+  testWidgets('masaüstü indirme düğmesi doğrudan callback tetikler', (
+    tester,
+  ) async {
+    var downloads = 0;
+    await tester.pumpWidget(_buildChrome(onDownload: () => downloads++));
+
+    await tester.tap(find.byTooltip('Videoyu bu cihaza indir'));
+    await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+    expect(downloads, 1);
   });
 
   testWidgets('sağ tık gelişmiş ayarlar menüsünü açmaz', (tester) async {

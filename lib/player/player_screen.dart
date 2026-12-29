@@ -33,6 +33,7 @@ import 'dv_setup_coordinator.dart';
 import 'entry_picker.dart';
 import 'external_player.dart';
 import 'gyuni_player_controls.dart';
+import 'media_download.dart';
 import 'media_preferences.dart';
 import 'picture_in_picture_window.dart';
 import 'playback_history.dart';
@@ -340,6 +341,8 @@ class PlayerScreenState extends State<PlayerScreen>
   bool _lowMemoryMode = false;
   String _externalPlayerPackage = '';
   bool _externalHandoffActive = false;
+  MediaDownloadTask? _mediaDownloadTask;
+  bool _mediaDownloadStarting = false;
   // Video sığdırma kipi: false=contain (oran korunur), true=cover (doldur).
   bool _videoFill = false;
 
@@ -441,6 +444,150 @@ class PlayerScreenState extends State<PlayerScreen>
           ),
         ),
       );
+    }
+  }
+
+  /// Explicitly downloads the complete decoded video. Unlike lazy playback,
+  /// this user action intentionally consumes the whole source sequentially.
+  Future<void> downloadCurrentMedia() async {
+    final stream = _nativeStream;
+    if (stream == null ||
+        _mediaDownloadStarting ||
+        _mediaDownloadTask != null) {
+      return;
+    }
+    if (!mediaDownloadSupported) return;
+    _mediaDownloadStarting = true;
+    ValueNotifier<MediaDownloadProgress>? progress;
+    var dialogAttached = false;
+    try {
+      final l10n = AppLocalizations.of(context);
+      final FileSaveLocation? location;
+      try {
+        location = await getSaveLocation(
+          suggestedName: stream.filename,
+          confirmButtonText: l10n.downloadConfirmButton,
+        );
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.downloadFailed(error.toString()))),
+        );
+        return;
+      }
+      if (location == null || !mounted) return;
+      await _saveHistoryPosition();
+      await _player.pause();
+      if (!mounted) return;
+
+      final task = MediaDownloadTask();
+      _mediaDownloadTask = task;
+      progress = ValueNotifier<MediaDownloadProgress>(
+        MediaDownloadProgress(
+          receivedBytes: 0,
+          totalBytes: stream.size.toInt(),
+        ),
+      );
+      var operationFinished = false;
+      BuildContext? dialogContext;
+      void closeDialog() {
+        final context = dialogContext;
+        if (context != null && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      }
+
+      final dialog = showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) {
+          dialogContext = context;
+          // A very fast local response or failure may finish before the first
+          // dialog frame. Close that late route instead of trapping the user.
+          if (operationFinished) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => closeDialog());
+          }
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              title: Text(l10n.downloadDialogTitle),
+              content: SizedBox(
+                width: 440,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(l10n.downloadDescription),
+                    const SizedBox(height: 20),
+                    ValueListenableBuilder<MediaDownloadProgress>(
+                      valueListenable: progress!,
+                      builder: (context, value, _) {
+                        final fraction = value.fraction;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LinearProgressIndicator(value: fraction),
+                            const SizedBox(height: 10),
+                            Text(
+                              '${formatMediaDownloadBytes(value.receivedBytes)} / '
+                              '${formatMediaDownloadBytes(value.totalBytes)}',
+                            ),
+                            if (fraction != null)
+                              Text('%${(fraction * 100).toStringAsFixed(1)}'),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton.icon(
+                  autofocus: true,
+                  onPressed: task.cancel,
+                  icon: const Icon(Icons.close_rounded),
+                  label: Text(l10n.downloadCancel),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      dialogAttached = true;
+      unawaited(dialog.whenComplete(() => progress?.dispose()));
+
+      try {
+        await task.download(
+          streamUrl: stream.url,
+          destinationPath: location.path,
+          expectedSize: stream.size,
+          onProgress: (value) => progress?.value = value,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.downloadCompleted(location.path))),
+          );
+        }
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                error is MediaDownloadCancelled
+                    ? l10n.downloadCancelled
+                    : l10n.downloadFailed(error.toString()),
+              ),
+            ),
+          );
+        }
+      } finally {
+        operationFinished = true;
+        closeDialog();
+      }
+    } finally {
+      _mediaDownloadTask = null;
+      _mediaDownloadStarting = false;
+      if (!dialogAttached) progress?.dispose();
     }
   }
 
@@ -1791,6 +1938,7 @@ class PlayerScreenState extends State<PlayerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _mediaDownloadTask?.cancel();
     // Son izleme konumu kapanışta kaydedilir; _disposing bayrağından önce
     // çalışmalı ki yazma atlanmasın.
     unawaited(_saveHistoryPosition());
@@ -3025,6 +3173,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _closePlayer() async {
+    _mediaDownloadTask?.cancel();
     final state = _videoKey.currentState;
     if (state?.isFullscreen() ?? false) {
       await state!.exitFullscreen();
@@ -4069,6 +4218,9 @@ class PlayerScreenState extends State<PlayerScreen>
                     onOpenExternalPlayer:
                         defaultTargetPlatform == TargetPlatform.android
                         ? openInExternalPlayer
+                        : null,
+                    onDownload: mediaDownloadSupported
+                        ? downloadCurrentMedia
                         : null,
                     playButtonFocusNode: _playButtonFocusNode,
                     onActivity: _revealControls,

@@ -21,6 +21,14 @@
   "openExternalPlayer": "Open in external player",
   "externalPlayerOpened": "Opened in external player. Local playback is paused.",
   "externalPlayerOpenFailed": "Could not open external player: {error}",
+  "downloadMediaTooltip": "Download video to this device",
+  "downloadConfirmButton": "Download",
+  "downloadDialogTitle": "Downloading video",
+  "downloadDescription": "The full decoded video will be fetched from Usenet and saved to your device. This can use as much data as the file size.",
+  "downloadCancel": "Cancel download",
+  "downloadCompleted": "Video saved to {path}",
+  "downloadCancelled": "Download canceled. Incomplete data was removed.",
+  "downloadFailed": "Download failed: {error}",
   "sharpeningLabel": "Sharpening",
   "frameInterpolationLabel": "Frame interpolation",
   "@browserOpenFailed": {
@@ -29,6 +37,16 @@
     }
   },
   "@externalPlayerOpenFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "@downloadCompleted": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "@downloadFailed": {
     "placeholders": {
       "error": { "type": "String" }
     }

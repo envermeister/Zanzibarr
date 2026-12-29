@@ -13,7 +13,7 @@
   <a href="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml"><img src="https://github.com/envermeister/zanzibarr/actions/workflows/android-build.yml/badge.svg" alt="Android build"></a>
   <a href="https://github.com/envermeister/zanzibarr/releases/latest"><img src="https://img.shields.io/github/v/release/envermeister/zanzibarr?label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20Android%20TV%20%C2%B7%20iOS%20%C2%B7%20Tizen%20%C2%B7%20webOS-blue" alt="platforms">
-  <img src="https://img.shields.io/badge/tests-354%20Rust%20%2B%20441%20Flutter-brightgreen" alt="tests">
+  <img src="https://img.shields.io/badge/tests-354%20Rust%20%2B%20451%20Flutter-brightgreen" alt="tests">
   <a href="https://buymeacoffee.com/envermeister"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%20Zanzibarr-FFDD00?logo=buy-me-a-coffee&logoColor=black" alt="Support on Buy Me a Coffee"></a>
   <a href="https://ko-fi.com/envermeister"><img src="https://img.shields.io/badge/Ko--fi-support%20Zanzibarr-F16061?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -49,6 +49,7 @@ Zanzibarr turns Usenet into your personal streaming library. Point it at any `.n
 ## New in v2.5
 
 - **Browser-aware, live web settings** — the phone/PC editor follows `Accept-Language` with an independent English/Turkish selector. Successful mobile saves also refresh the visible TV settings and current search configuration immediately—even while the player covers Search—so newly added NNTP/indexer accounts are reflected without reopening the app.
+- **Desktop video download** — on Windows, macOS and Linux, the player toolbar can save the complete decoded video to a destination you choose. It shows real byte progress, supports cancellation, writes through a temporary directory and never leaves a partial file under the target name. Android and iOS are not exposed as supported targets.
 - **Persistent external player on Android** — choose Just Player, VLC or another installed HTTP-video-capable app once in **Settings → Playback**. New streams hand off directly to that package before mpv starts, with package revalidation, loopback-only sharing and no silent internal fallback. Built-in playback remains the default.
 - **QR settings pairing** — the token-bearing web-settings URL is rendered locally as a QR code after you start the server. Pair a phone without typing the address; no external QR service receives the token. Stop the server when finished and use only a trusted LAN.
 - **Individually saved search results** — bookmark releases and revisit them in **Saved search results**. Records stay in OS secure storage with their source profile references; deleted profiles produce a clear error instead of silently downloading through another account.
@@ -59,8 +60,8 @@ Read the [full v2.5 release notes](https://github.com/envermeister/zanzibarr/rel
 
 ## Why Zanzibarr is different
 
-**Play instantly, never download**
-The Rust engine maps every seek position to the exact Usenet segments that hold it, fetches only those, decodes yEnc on the fly and serves the result through a lazy, range-aware local stream. Pause the player and the network goes quiet. Close the app and nothing is left behind on your disk.
+**Play instantly, download only when you choose**
+The Rust engine maps every seek position to the exact Usenet segments that hold it, fetches only those, decodes yEnc on the fly and serves the result through a lazy, range-aware local stream. Pause the player and the network goes quiet. Streaming alone leaves nothing on your disk; an explicit desktop download instead saves the decoded video where you choose.
 
 **Find it and play it — without leaving the app**
 Connect multiple Newznab-compatible indexers — including Prowlarr and NZBHydra2 endpoints — and Zanzibarr searches every enabled profile in parallel. Easynews web search joins automatically when Easynews is your active provider, duplicates collapse into one result, and recent/saved searches are one chip away. Release names become quality badges (2160p · HEVC · DV · HDR10+ · TrueHD · Atmos · group); a single tap streams the NZB straight into the player.
@@ -213,6 +214,7 @@ The **Linux** build links against the system libmpv — install the runtime firs
 - [x] Browser-aware, live web settings — `Accept-Language` selection and immediate TV/search synchronization after mobile saves
 - [x] Individually saved search results — secure-storage records with source-profile validation
 - [x] NZB-verified RAR result filtering — fail-open classification with a final tap-time guard
+- [x] Desktop video download — user-selected destination, real progress, cancellation and partial-file protection
 - [ ] iOS TestFlight distribution
 - [ ] Android TV Play Store listing
 - [ ] Sleep timer
