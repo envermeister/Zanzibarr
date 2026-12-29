@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +62,20 @@ class _FakeIndexerStore extends IndexerSettingsStore {
 
   @override
   Future<List<IndexerProfile>> loadProfiles() async => profiles;
+}
+
+class _GatedProviderStore extends _FakeStore {
+  Completer<List<ProviderProfile>>? nextLoad;
+
+  @override
+  Future<List<ProviderProfile>> loadProfiles() {
+    final gate = nextLoad;
+    if (gate != null) {
+      nextLoad = null;
+      return gate.future;
+    }
+    return super.loadProfiles();
+  }
 }
 
 class _FakeUiPreferencesStore extends UiPreferencesStore {
@@ -210,6 +226,54 @@ void main() {
     expect(
       find.widgetWithText(TextFormField, 'https://new-indexer.example/api'),
       findsOne,
+    );
+  });
+
+  testWidgets('yavaş eski okuma yeni web kaydını ezmez', (tester) async {
+    final oldProfiles = Completer<List<ProviderProfile>>();
+    final providerStore = _GatedProviderStore()
+      ..nextLoad = oldProfiles
+      ..profiles = const [
+        ProviderProfile(
+          id: 'a',
+          host: 'old-provider.example',
+          username: 'old-user',
+          password: 'TESTPASS123',
+        ),
+      ]
+      ..activeId = 'a';
+    _tallSurface(tester);
+    await tester.pumpWithL10n(SettingsScreen(store: providerStore));
+
+    providerStore.profiles = const [
+      ProviderProfile(
+        id: 'b',
+        host: 'new-provider.example',
+        username: 'new-user',
+        password: 'TESTPASS123',
+      ),
+    ];
+    providerStore.activeId = 'b';
+    settingsRevision.value++;
+    await tester.pump();
+    oldProfiles.complete(const [
+      ProviderProfile(
+        id: 'a',
+        host: 'old-provider.example',
+        username: 'old-user',
+        password: 'TESTPASS123',
+      ),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.widgetWithText(TextFormField, 'new-provider.example'),
+      findsOne,
+    );
+    expect(find.widgetWithText(TextFormField, 'new-user'), findsOne);
+    expect(
+      find.widgetWithText(TextFormField, 'old-provider.example'),
+      findsNothing,
     );
   });
 

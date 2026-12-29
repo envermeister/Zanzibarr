@@ -172,6 +172,9 @@ class _SearchScreenState extends State<SearchScreen> {
   /// ve açık olanların tamamını paralel sorgular.
   List<IndexerProfile> _indexerProfiles = const [];
   bool _loadingSettings = true;
+  int _settingsLoadGeneration = 0;
+  int? _pendingHealthGeneration;
+  String? _pendingInitialQuery;
 
   /// Sağlayıcı Easynews ise web araması için türetilen yapılandırma;
   /// sağlayıcı easynews.com'un alt alanı DEĞİLSE null (Ek ayar yok —
@@ -306,21 +309,69 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     // Temizle düğmesi yalnızca metin varken görünsün.
     _queryController.addListener(() => setState(() {}));
-    _loadSettings();
+    _reloadSettingsFromWeb();
     _loadHistory();
     _loadSavedResults();
-    settingsRevision.addListener(_onWebSettingsSaved);
+    settingsRevision.addListener(_reloadSettingsFromWeb);
   }
 
-  /// Refresh the visible search configuration after a web save. A covered
-  /// Search route is intentionally left alone: `_openSettings` already reloads
-  /// it on return, so no background health/STAT sweep is started unnecessarily.
-  Future<void> _onWebSettingsSaved() async {
-    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-    await _loadSettings();
-    await _metadataService.reloadSettings();
+  /// Refresh the search configuration after every web save, including while a
+  /// player or another route covers Search. Health/STAT sweeps still run only
+  /// when Search is visible. A slow older read cannot overwrite a newer save.
+  Future<void> _reloadSettingsFromWeb() async {
     if (!mounted) return;
+    final generation = ++_settingsLoadGeneration;
+    await _loadSettings(generation: generation);
+    if (!mounted || generation != _settingsLoadGeneration) return;
+    await _metadataService.reloadSettings();
+    if (!mounted || generation != _settingsLoadGeneration) return;
     setState(() => _metadataRefresh++);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.of(context)?.isCurrent == false ||
+        (_pendingHealthGeneration == null && _pendingInitialQuery == null)) {
+      return;
+    }
+    // ModalRoute.isCurrent değiştiğinde covered sırasında ertelenen işi ilk
+    // görünür frame'den sonra sürdür. Birden fazla bildirim aynı işi iki kez
+    // başlatamaz; ilk callback bekleyen kayıtları temizler.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      final initial = _pendingInitialQuery;
+      if (initial != null) {
+        _pendingInitialQuery = null;
+        _pendingHealthGeneration = null;
+        unawaited(_runQuery(initial));
+        return;
+      }
+      final healthGeneration = _pendingHealthGeneration;
+      if (healthGeneration != null) {
+        _pendingHealthGeneration = null;
+        unawaited(_startHealthSweep(healthGeneration));
+      }
+    });
+  }
+
+  void _startHealthSweepIfVisible(int generation) {
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      _pendingHealthGeneration = generation;
+      return;
+    }
+    _pendingHealthGeneration = null;
+    unawaited(_startHealthSweep(generation));
+  }
+
+  void _runInitialQueryIfVisible(String query) {
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      _pendingInitialQuery = query;
+      return;
+    }
+    _pendingInitialQuery = null;
+    _pendingHealthGeneration = null;
+    unawaited(_runQuery(query));
   }
 
   /// Geçmiş/kayıtlı aramaları depodan çizer. Secure storage test ortamında
@@ -385,7 +436,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
-    settingsRevision.removeListener(_onWebSettingsSaved);
+    settingsRevision.removeListener(_reloadSettingsFromWeb);
     _healthGeneration++;
     _queryController.dispose();
     _queryFocusNode.dispose();
@@ -394,7 +445,7 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  Future<void> _loadSettings() async {
+  Future<void> _loadSettings({int? generation}) async {
     try {
       // Restore a custom HTTP identity before any indexer/Easynews request;
       // an unavailable store/plugin must not block search.
@@ -438,7 +489,10 @@ class _SearchScreenState extends State<SearchScreen> {
       hideRar = false;
     }
     _lowMemoryMode = widget.uiPreferences?.playbackDefaults.lowMemory ?? false;
-    if (!mounted) return;
+    if (!mounted ||
+        (generation != null && generation != _settingsLoadGeneration)) {
+      return;
+    }
     setState(() {
       _hideRarResults = hideRar;
       if (!hideRar) _hiddenRarIndices.clear();
@@ -451,16 +505,18 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_items != null) {
       // Returning from Settings replaces the previous sweep, never joins it:
       // otherwise two same-generation loops duplicate NZB/STAT requests and
-      // can each spend the low-memory health-check budget.
+      // can each spend the low-memory health-check budget. A covered Search
+      // route still reloads profiles, but starts no background network sweep.
       final generation = ++_healthGeneration;
       _healthStates.clear();
-      unawaited(_startHealthSweep(generation));
+      _startHealthSweepIfVisible(generation);
     }
     // Katalogdan gelindiğinde sorgu hazır: indexer profilleri yüklendikten
-    // sonra arama kendiliğinden çalışır (kullanıcı "ara"ya basmaz).
+    // sonra arama kendiliğinden çalışır (kullanıcı "ara"ya basmaz). Covered
+    // route üzerinde web/indexer/STAT trafiği yerine görünürlükte devam eder.
     final initial = widget.initialQuery?.trim();
     if (initial != null && initial.isNotEmpty) {
-      unawaited(_runQuery(initial));
+      _runInitialQueryIfVisible(initial);
     }
   }
 
@@ -522,7 +578,7 @@ class _SearchScreenState extends State<SearchScreen> {
           if (mounted) _firstResultFocusNode.requestFocus();
         });
       }
-      unawaited(_startHealthSweep(_healthGeneration));
+      _startHealthSweepIfVisible(_healthGeneration);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -763,9 +819,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
     // Ayarlardan dönüldüğünde indexer ve metadata anahtarı yeni girilmiş
     // olabilir: ikisi de yeniden okunur, kartlar tazelenir.
-    await _loadSettings();
-    await _metadataService.reloadSettings();
-    if (mounted) setState(() => _metadataRefresh++);
+    await _reloadSettingsFromWeb();
   }
 
   /// Çipten tetiklenen arama: sorgu alana yazılır ve doğrudan aranır.

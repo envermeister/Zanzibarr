@@ -258,31 +258,36 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Dil tercihleri (arama diyalogundaki çipler) kaydetmede korunur.
   List<String> _osLanguages = OpenSubtitlesSettings.defaultLanguages;
   Object? _loadError;
+  int _settingsLoadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _load();
-    _loadIndexer();
-    _loadOpenSubtitles();
-    _loadMetadata();
-    _loadHttpUserAgent();
+    _reloadSettingsFromWeb(checkCurrentRoute: false);
     _loadExternalPlayers();
-    _loadSearchPreferences();
-    settingsRevision.addListener(_onWebSettingsSaved);
+    settingsRevision.addListener(_reloadSettingsFromWeb);
   }
+
+  bool _isCurrentGeneration(int? generation) =>
+      generation == null || generation == _settingsLoadGeneration;
 
   /// A mobile/PC save updates the real stores. Refresh the visible TV form as
   /// well instead of leaving the old profile list and credentials on screen.
-  void _onWebSettingsSaved() {
-    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-    _load();
-    _loadIndexer();
-    _loadOpenSubtitles();
-    _loadMetadata();
-    _loadHttpUserAgent();
-    _loadSearchPreferences();
+  /// A newer revision supersedes every older read instead of letting a slow
+  /// await restore stale profiles over the newly saved account.
+  void _reloadSettingsFromWeb({bool checkCurrentRoute = true}) {
+    if (!mounted ||
+        (checkCurrentRoute && ModalRoute.of(context)?.isCurrent == false)) {
+      return;
+    }
+    final generation = ++_settingsLoadGeneration;
+    _load(generation: generation);
+    _loadIndexer(generation: generation);
+    _loadOpenSubtitles(generation: generation);
+    _loadMetadata(generation: generation);
+    _loadHttpUserAgent(generation: generation);
+    _loadSearchPreferences(generation: generation);
   }
 
   @override
@@ -309,7 +314,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({int? generation}) async {
     if (mounted) {
       setState(() {
         _loading = true;
@@ -321,7 +326,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       final active = profiles.isEmpty
           ? null
           : await _store.activeProfileOf(profiles);
-      if (!mounted) return;
+      if (!mounted || !_isCurrentGeneration(generation)) return;
       setState(() {
         _providerProfiles = profiles;
         _editingProviderId = active?.id;
@@ -329,7 +334,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_isCurrentGeneration(generation)) return;
       setState(() {
         _loadError = error;
         _loading = false;
@@ -427,10 +432,10 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   /// Indexer okuması NNTP'den bağımsızdır: depo okunamazsa (veya hiç
   /// tamamlanamazsa) NNTP formu kilitlenmesin, indexer alanları boş kalsın.
-  Future<void> _loadIndexer() async {
+  Future<void> _loadIndexer({int? generation}) async {
     try {
       final profiles = await _indexerStore.loadProfiles();
-      if (!mounted) return;
+      if (!mounted || !_isCurrentGeneration(generation)) return;
       final editing = profiles.isEmpty
           ? null
           : profiles.firstWhere(
@@ -621,14 +626,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Future<void> _loadOpenSubtitles() async {
+  Future<void> _loadOpenSubtitles({int? generation}) async {
     // Indexer bölümüyle aynı desen: widget testlerinde secure storage hiç
     // hata vermeden askıda kalabilir; herhangi bir koşulda bölüm varsayılan
     // (boş) alanlarla sessizce açılır. Zamanlayıcı kullanılmaz — test
     // sonunda bekleyen Timer kalmaz.
     try {
       final settings = await _osStore.load();
-      if (!mounted) return;
+      if (!mounted || !_isCurrentGeneration(generation)) return;
       setState(() {
         _osUrlController.text = settings.baseUrl;
         _osApiKeyController.text = settings.apiKey;
@@ -696,10 +701,10 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   /// Metadata bölümünü secure storage'dan okur; hata durumunda bölüm boş
   /// alanlarla açılır (indexer/OpenSubtitles deseni).
-  Future<void> _loadMetadata() async {
+  Future<void> _loadMetadata({int? generation}) async {
     try {
       final settings = await _metadataStore.load();
-      if (!mounted) return;
+      if (!mounted || !_isCurrentGeneration(generation)) return;
       setState(() {
         _tmdbApiKeyController.text = settings.tmdbApiKey;
         _omdbApiKeyController.text = settings.omdbApiKey;
@@ -759,16 +764,16 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Future<void> _loadSearchPreferences() async {
+  Future<void> _loadSearchPreferences({int? generation}) async {
     final value = await _searchPreferencesStore.loadHideRarResults();
-    if (!mounted) return;
+    if (!mounted || !_isCurrentGeneration(generation)) return;
     setState(() => _hideRarResults = value);
   }
 
-  Future<void> _loadHttpUserAgent() async {
+  Future<void> _loadHttpUserAgent({int? generation}) async {
     try {
       final value = await _httpUserAgentStore.load();
-      if (!mounted) return;
+      if (!mounted || !_isCurrentGeneration(generation)) return;
       _httpUserAgentController.text = value;
     } catch (_) {
       // An invalid/unreadable record keeps the default HTTP identity.
@@ -1645,7 +1650,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   void dispose() {
-    settingsRevision.removeListener(_onWebSettingsSaved);
+    settingsRevision.removeListener(_reloadSettingsFromWeb);
     WidgetsBinding.instance.removeObserver(this);
     _hostController.dispose();
     _portController.dispose();

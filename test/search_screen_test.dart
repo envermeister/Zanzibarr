@@ -81,6 +81,22 @@ class _MutableIndexerProfilesStore extends IndexerSettingsStore {
   Future<List<IndexerProfile>> loadProfiles() async => List.of(profiles);
 }
 
+class _GatedIndexerProfilesStore extends _MutableIndexerProfilesStore {
+  _GatedIndexerProfilesStore(super.profiles);
+
+  Completer<List<IndexerProfile>>? nextLoad;
+
+  @override
+  Future<List<IndexerProfile>> loadProfiles() {
+    final gate = nextLoad;
+    if (gate != null) {
+      nextLoad = null;
+      return gate.future;
+    }
+    return super.loadProfiles();
+  }
+}
+
 class _ProviderProfilesStore extends ProviderSettingsStore {
   _ProviderProfilesStore(this.profiles, {this.activeId});
 
@@ -422,6 +438,242 @@ void main() {
     settingsRevision.value++;
     await tester.pumpAndSettle();
     await _enterQueryAndSearch(tester, 'film');
+
+    expect(usedIndexers?.single.baseUrl, 'https://new-indexer.example/api');
+    expect(usedIndexers?.single.apiKey, 'new-key');
+  });
+
+  testWidgets('covered route da revision korunur ve health sweep başlamaz', (
+    tester,
+  ) async {
+    final indexerStore = _MutableIndexerProfilesStore(const [
+      IndexerProfile(
+        id: 'old',
+        baseUrl: 'https://old-indexer.example/api',
+        apiKey: 'old-key',
+      ),
+    ]);
+    List<IndexerConfigDto>? usedIndexers;
+    var healthCalls = 0;
+    await tester.pumpWithL10n(
+      SearchScreen(
+        store: indexerStore,
+        providerStore: _completeProviderStore,
+        searchFn:
+            ({
+              indexers,
+              easynews,
+              required query,
+              required limit,
+              required offset,
+            }) async {
+              usedIndexers = indexers;
+              return _fakeSearch(
+                indexers: indexers,
+                easynews: easynews,
+                query: query,
+                limit: limit,
+                offset: offset,
+              );
+            },
+        downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/a.nzb',
+        healthFn: (config, path) async {
+          healthCalls++;
+          return _goodHealth();
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _enterQueryAndSearch(tester, 'old');
+    expect(usedIndexers?.single.baseUrl, 'https://old-indexer.example/api');
+    final initialHealthCalls = healthCalls;
+
+    final navigator = Navigator.of(tester.element(find.byType(SearchScreen)));
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Covered')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    indexerStore.profiles = const [
+      IndexerProfile(
+        id: 'new',
+        baseUrl: 'https://new-indexer.example/api',
+        apiKey: 'new-key',
+      ),
+    ];
+    settingsRevision.value++;
+    await tester.pumpAndSettle();
+    expect(healthCalls, initialHealthCalls);
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    await _enterQueryAndSearch(tester, 'new');
+    expect(usedIndexers?.single.baseUrl, 'https://new-indexer.example/api');
+  });
+
+  testWidgets(
+    'covered initialQuery arama ve health üretmez, dönüşte devam eder',
+    (tester) async {
+      var searchCalls = 0;
+      var healthCalls = 0;
+      await tester.pumpWithL10n(
+        SearchScreen(
+          store: _completeStore,
+          providerStore: _completeProviderStore,
+          initialQuery: 'catalog',
+          searchFn:
+              ({
+                indexers,
+                easynews,
+                required query,
+                required limit,
+                required offset,
+              }) {
+                searchCalls++;
+                return _fakeSearch(
+                  indexers: indexers,
+                  easynews: easynews,
+                  query: query,
+                  limit: limit,
+                  offset: offset,
+                );
+              },
+          downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/a.nzb',
+          healthFn: (config, path) async {
+            healthCalls++;
+            return _goodHealth();
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final initialSearchCalls = searchCalls;
+      final initialHealthCalls = healthCalls;
+      expect(initialSearchCalls, 1);
+      expect(initialHealthCalls, greaterThan(0));
+
+      final navigator = Navigator.of(tester.element(find.byType(SearchScreen)));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Covered')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      settingsRevision.value++;
+      await tester.pumpAndSettle();
+
+      expect(searchCalls, initialSearchCalls);
+      expect(healthCalls, initialHealthCalls);
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(searchCalls, initialSearchCalls + 1);
+      expect(healthCalls, greaterThan(initialHealthCalls));
+    },
+  );
+
+  testWidgets('uçuştaki arama covered tamamlanınca health beklemede kalır', (
+    tester,
+  ) async {
+    final result = Completer<SearchPageDto>();
+    var healthCalls = 0;
+    await tester.pumpWithL10n(
+      SearchScreen(
+        store: _completeStore,
+        providerStore: _completeProviderStore,
+        searchFn:
+            ({
+              indexers,
+              easynews,
+              required query,
+              required limit,
+              required offset,
+            }) => result.future,
+        downloadFn: (config, nzbUrl, suggestedName) async => '/tmp/a.nzb',
+        healthFn: (config, path) async {
+          healthCalls++;
+          return _goodHealth();
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _enterQueryAndSearchWithoutSettle(tester, 'flight');
+
+    final navigator = Navigator.of(tester.element(find.byType(SearchScreen)));
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Covered')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    result.complete(
+      SearchPageDto(total: BigInt.two, items: [_movieItem(), _tvItem()]),
+    );
+    await tester.pumpAndSettle();
+    expect(healthCalls, 0);
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(healthCalls, 2);
+  });
+
+  testWidgets('yavaş eski okuma yeni indexer kaydını ezmez', (tester) async {
+    final oldProfiles = Completer<List<IndexerProfile>>();
+    final indexerStore = _GatedIndexerProfilesStore(const [
+      IndexerProfile(
+        id: 'old',
+        baseUrl: 'https://old-indexer.example/api',
+        apiKey: 'old-key',
+      ),
+    ])..nextLoad = oldProfiles;
+    List<IndexerConfigDto>? usedIndexers;
+    await tester.pumpWithL10n(
+      SearchScreen(
+        store: indexerStore,
+        searchFn:
+            ({
+              indexers,
+              easynews,
+              required query,
+              required limit,
+              required offset,
+            }) async {
+              usedIndexers = indexers;
+              return _fakeSearch(
+                indexers: indexers,
+                easynews: easynews,
+                query: query,
+                limit: limit,
+                offset: offset,
+              );
+            },
+      ),
+    );
+
+    indexerStore.profiles = const [
+      IndexerProfile(
+        id: 'new',
+        baseUrl: 'https://new-indexer.example/api',
+        apiKey: 'new-key',
+      ),
+    ];
+    settingsRevision.value++;
+    await tester.pump();
+    oldProfiles.complete(const [
+      IndexerProfile(
+        id: 'old',
+        baseUrl: 'https://old-indexer.example/api',
+        apiKey: 'old-key',
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    await _enterQueryAndSearch(tester, 'new');
 
     expect(usedIndexers?.single.baseUrl, 'https://new-indexer.example/api');
     expect(usedIndexers?.single.apiKey, 'new-key');
