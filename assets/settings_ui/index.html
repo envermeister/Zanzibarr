@@ -8,6 +8,7 @@
 <style>
 :root { color-scheme: dark; --bg:#0d1117; --card:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --accent:#2f81f7; --ok:#3fb950; --err:#f85149; }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
 header { position:sticky; top:0; background:#0d1117ee; backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; gap:12px; align-items:center; }
 header h1 { font-size:16px; margin:0; font-weight:600; }
@@ -41,7 +42,7 @@ button:disabled { opacity:.55; cursor:wait; }
 </head>
 <body>
 <header><h1 data-i18n="settings">Zanzibarr · Settings</h1><span class="hint" id="status" data-status="loading">Loading…</span><select id="web_locale" aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></header>
-<nav>
+<nav id="editor_nav" hidden>
   <button data-tab="providers" aria-selected="true" data-i18n="providers">Provider accounts</button>
   <button data-tab="indexers" data-i18n="indexers">Indexers</button>
   <button data-tab="meta">TMDB</button>
@@ -49,7 +50,20 @@ button:disabled { opacity:.55; cursor:wait; }
   <button data-tab="http">HTTP</button>
   <button data-tab="ui" data-i18n="interface">Interface</button>
 </nav>
-<main>
+<main id="pairing_gate">
+  <div class="card">
+    <h2 data-i18n="pairTitle">Unlock settings</h2>
+    <p class="hint" data-i18n="pairHint">Enter the 6-digit code shown in Zanzibarr on your TV. It changes each time the server starts.</p>
+    <div class="warning" data-i18n="trustedLan">Use only on a trusted local network. This page and saved settings travel over unencrypted HTTP.</div>
+    <form id="pairing_form">
+      <label for="pairing_code" data-i18n="pairCodeLabel">Pairing code</label>
+      <input id="pairing_code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>
+      <div class="actions"><button class="primary" type="submit" data-i18n="pairUnlock">Unlock</button></div>
+      <div class="hint" id="pairing_error" role="alert" hidden></div>
+    </form>
+  </div>
+</main>
+<main id="editor_main" hidden>
   <div class="warning" data-i18n="trustedLan">Use only on a trusted local network. This page and saved settings travel over unencrypted HTTP.</div>
   <section id="providers" class="active">
     <div class="card">
@@ -128,13 +142,19 @@ button:disabled { opacity:.55; cursor:wait; }
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
 const browserLocale = '__BROWSER_LOCALE__';
-const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'x-token': token, 'content-type': 'application/json' } });
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'x-token': token, 'x-pairing-code': pairingCode, 'content-type': 'application/json' } });
 const I18N = {
   en: {
     settings: 'Zanzibarr · Settings', loading: 'Loading…', connected: 'Connected',
     loadFailed: 'Settings could not be loaded', providers: 'Provider accounts',
     indexers: 'Indexers', subtitles: 'Subtitles', interface: 'Interface',
     trustedLan: 'Use only on a trusted local network. This page and saved settings travel over unencrypted HTTP.',
+    pairTitle: 'Unlock settings',
+    pairHint: 'Enter the 6-digit code shown in Zanzibarr on your TV. It changes each time the server starts.',
+    pairCodeLabel: 'Pairing code', pairUnlock: 'Unlock', pairing: 'Pairing required',
+    pairRequired: 'Enter the 6-digit pairing code shown on your TV.',
+    pairFailed: 'The pairing code is invalid. Check the code shown on your TV.',
+    pairLocked: 'Pairing is locked. Generate a new code on your TV, then try again.',
     activeProvider: 'NNTP account used for streaming', addProvider: '+ Add account',
     addIndexer: '+ Add indexer', tmdbCatalog: 'TMDB · catalog and metadata',
     apiKey: 'API key', apiKeyHint: '(v3 key or v4 read-access token)',
@@ -157,6 +177,12 @@ const I18N = {
     loadFailed: 'Ayarlar yüklenemedi', providers: 'Sunucu hesapları',
     indexers: "Indexer'lar", subtitles: 'Altyazı', interface: 'Arayüz',
     trustedLan: 'Yalnızca güvenilir yerel ağda kullan. Bu sayfa ve kaydedilen ayarlar şifrelenmemiş HTTP üzerinden taşınır.',
+    pairTitle: 'Ayarları aç',
+    pairHint: "TV'deki Zanzibarr uygulamasında görünen 6 haneli kodu gir. Kod her sunucu başlangıcında değişir.",
+    pairCodeLabel: 'Eşleştirme kodu', pairUnlock: 'Aç', pairing: 'Eşleştirme gerekli',
+    pairRequired: "TV'de görünen 6 haneli eşleştirme kodunu gir.",
+    pairFailed: "Eşleştirme kodu geçersiz. TV'de görünen kodu denetle.",
+    pairLocked: "Eşleştirme kilitli. TV'de yeni kod üretip tekrar dene.",
     activeProvider: 'Akışta kullanılacak NNTP hesabı', addProvider: '+ Hesap ekle',
     addIndexer: '+ Indexer ekle', tmdbCatalog: 'TMDB · katalog ve metadata',
     apiKey: 'API anahtarı', apiKeyHint: '(v3 anahtar ya da v4 read-access token)',
@@ -176,6 +202,9 @@ const I18N = {
   },
 };
 let state = {};
+let pairingCode = '';
+let paired = false;
+let loadGeneration = 0;
 let webLocale = initialWebLocale();
 
 const el = (id) => document.getElementById(id);
@@ -316,27 +345,99 @@ function collect() {
   };
 }
 
+function loadIsCurrent(generation, code) {
+  return paired && generation === loadGeneration && code === pairingCode;
+}
+
+function clearEditor() {
+  el('providerList').innerHTML = '';
+  el('indexerList').innerHTML = '';
+  el('activeProvider').innerHTML = '';
+  document.querySelectorAll('#editor_main input').forEach(input => {
+    if (input.type === 'checkbox') input.checked = false;
+    else input.value = '';
+  });
+}
+
+function showEditor() {
+  el('pairing_gate').hidden = true;
+  el('editor_nav').hidden = false;
+  el('editor_main').hidden = false;
+}
+
+function lockEditor(status, errorKey) {
+  loadGeneration++;
+  paired = false;
+  pairingCode = '';
+  state = {};
+  clearEditor();
+  el('pairing_gate').hidden = false;
+  el('editor_nav').hidden = true;
+  el('editor_main').hidden = true;
+  el('pairing_code').value = '';
+  setStatus('pairing');
+  const error = el('pairing_error');
+  error.textContent = t(errorKey || (status === 429 ? 'pairLocked' : 'pairFailed'));
+  error.hidden = false;
+}
+
 async function load() {
+  if (!paired) {
+    setStatus('pairing');
+    return;
+  }
+  const generation = ++loadGeneration;
+  const code = pairingCode;
   setStatus('loading');
   try {
     const r = await api('/api/settings');
+    if (!loadIsCurrent(generation, code)) return;
+    if (r.status === 403 || r.status === 429) {
+      lockEditor(r.status);
+      return;
+    }
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    state = await r.json();
+    const nextState = await r.json();
+    if (!loadIsCurrent(generation, code)) return;
+    state = nextState;
     setStatus('connected');
     render();
+    showEditor();
   } catch (_) {
-    setStatus('loadFailed');
-    toast(t('loadFailed'), true);
+    if (loadIsCurrent(generation, code)) lockEditor(null, 'loadFailed');
   }
 }
 
+el('pairing_form').onsubmit = event => {
+  event.preventDefault();
+  const code = el('pairing_code').value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    el('pairing_error').textContent = t('pairRequired');
+    el('pairing_error').hidden = false;
+    return;
+  }
+  pairingCode = code;
+  paired = true;
+  el('pairing_error').hidden = true;
+  load();
+};
+
 async function save() {
+  if (!paired) return;
+  const generation = loadGeneration;
+  const code = pairingCode;
   const button = el('save');
   button.disabled = true;
   try {
     const r = await api('/api/settings', { method: 'PUT', body: JSON.stringify(collect()) });
+    if (!loadIsCurrent(generation, code)) return;
     const j = await r.json().catch(() => ({}));
+    if (!loadIsCurrent(generation, code)) return;
     if (!r.ok) {
+      if (r.status === 403 || r.status === 429) {
+        lockEditor(r.status);
+        return;
+      }
       await load();
       toast(t('saveFailed') + ': ' + (j.error || r.status), true);
       return;
@@ -344,7 +445,9 @@ async function save() {
     toast(t('saved') + ' · ' + (j.providers ?? 0) + ' ' + t('account').toLocaleLowerCase() + ', ' + (j.indexers ?? 0) + ' indexer');
     await load();
   } catch (_) {
-    toast(t('saveFailed') + ': ' + t('connectionError'), true);
+    if (loadIsCurrent(generation, code)) {
+      toast(t('saveFailed') + ': ' + t('connectionError'), true);
+    }
   } finally {
     button.disabled = false;
   }
@@ -376,8 +479,8 @@ el('addProvider').onclick = () => addTo('provider');
 el('addIndexer').onclick = () => addTo('indexer');
 el('save').onclick = save;
 el('reload').onclick = load;
+setStatus('pairing');
 applyLocale();
-load();
 </script>
 </body>
 </html>

@@ -38,6 +38,23 @@ void main() {
   });
 
   test(
+    'pairing gate hides the editor and delays API access until unlocked',
+    () {
+      expect(html, contains('<nav id="editor_nav" hidden>'));
+      expect(html, contains('<main id="editor_main" hidden>'));
+      expect(html, contains('<main id="pairing_gate">'));
+      expect(html, contains('id="pairing_form"'));
+      expect(html, contains("'x-pairing-code': pairingCode"));
+      expect(html, contains('if (!paired)'));
+      expect(html, contains('lockEditor(r.status)'));
+      expect(html, contains("setStatus('pairing');\napplyLocale();"));
+      expect(html, isNot(contains('applyLocale();\nload();')));
+      expect(html, isNot(contains('localStorage.setItem(\'pairingCode\'')));
+      expect(html, isNot(contains('sessionStorage.setItem')));
+    },
+  );
+
+  test(
     'only the non-secret web locale code is persisted in browser storage',
     () {
       final writes = RegExp(

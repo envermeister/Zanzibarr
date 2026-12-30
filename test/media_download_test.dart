@@ -67,7 +67,7 @@ void main() {
         onProgress: progress.add,
       );
 
-      expect(range, 'bytes=0-');
+      expect(range, 'bytes=0-${payload.length - 1}');
       expect(await File(destination).readAsBytes(), payload);
       expect(progress, isNotEmpty);
       expect(progress.last.receivedBytes, payload.length);
@@ -82,8 +82,16 @@ void main() {
     () async {
       final payload = List<int>.generate(4096, (index) => index % 253);
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var attempts = 0;
       final subscription = server.listen((request) async {
-        request.response.contentLength = payload.length + 100;
+        attempts++;
+        request.response
+          ..statusCode = HttpStatus.partialContent
+          ..contentLength = payload.length + 100
+          ..headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes 0-${payload.length + 99}/${payload.length + 100}',
+          );
         try {
           request.response.add(payload);
           await request.response.close();
@@ -107,6 +115,7 @@ void main() {
         throwsA(isNot(isA<MediaDownloadCancelled>())),
       );
 
+      expect(attempts, 3);
       expect(await File(destination).readAsString(), 'keep me');
       expect(await temporary.list().length, 1);
     },
@@ -223,7 +232,13 @@ void main() {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final firstChunkSent = Completer<void>();
       final subscription = server.listen((request) async {
-        request.response.contentLength = 1024 * 1024;
+        request.response
+          ..statusCode = HttpStatus.partialContent
+          ..contentLength = 1024 * 1024
+          ..headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes 0-1048575/1048576',
+          );
         try {
           request.response.add(List<int>.filled(256 * 1024, 7));
           await request.response.flush();
@@ -253,6 +268,313 @@ void main() {
       expect(task.isCancelled, isTrue);
       expect(await File(destination).exists(), isFalse);
       expect(await temporary.list().isEmpty, isTrue);
+    },
+  );
+
+  test(
+    'retries only the interrupted bounded range and commits exact bytes',
+    () async {
+      final payload = List<int>.generate(160, (index) => index % 241);
+      final ranges = <String>[];
+      var failedSecondRange = false;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final subscription = server.listen((request) async {
+        final range = request.headers.value(HttpHeaders.rangeHeader)!;
+        ranges.add(range);
+        final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range)!;
+        final start = int.parse(match.group(1)!);
+        final end = int.parse(match.group(2)!);
+        final body = payload.sublist(start, end + 1);
+        request.response
+          ..statusCode = HttpStatus.partialContent
+          ..contentLength = body.length
+          ..headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/${payload.length}',
+          );
+        if (start == 64 && !failedSecondRange) {
+          failedSecondRange = true;
+          request.response.add(body.take(20).toList());
+        } else {
+          request.response.add(body);
+        }
+        try {
+          await request.response.close();
+        } catch (_) {}
+      });
+      addTearDown(() async {
+        await subscription.cancel();
+        await server.close(force: true);
+      });
+
+      final destination = '${temporary.path}/video.mkv';
+      final progress = <int>[];
+      await MediaDownloadTask(
+        chunkSize: 64,
+        retryDelay: Duration.zero,
+      ).download(
+        streamUrl: 'http://127.0.0.1:${server.port}/video.mkv',
+        destinationPath: destination,
+        expectedSize: BigInt.from(payload.length),
+        onProgress: (value) => progress.add(value.receivedBytes),
+      );
+
+      expect(ranges, [
+        'bytes=0-63',
+        'bytes=64-127',
+        'bytes=64-127',
+        'bytes=128-159',
+      ]);
+      expect(progress, [64, 128, 160]);
+      expect(await File(destination).readAsBytes(), payload);
+    },
+  );
+
+  test(
+    'an HTTP 200 response during resume is fatal and is not retried',
+    () async {
+      final payload = List<int>.generate(128, (index) => index % 239);
+      var attempts = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final subscription = server.listen((request) async {
+        attempts++;
+        final range = request.headers.value(HttpHeaders.rangeHeader)!;
+        final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range)!;
+        final start = int.parse(match.group(1)!);
+        final end = int.parse(match.group(2)!);
+        request.response.statusCode = attempts == 1
+            ? HttpStatus.partialContent
+            : HttpStatus.ok;
+        request.response.contentLength = end - start + 1;
+        if (attempts == 1) {
+          request.response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/${payload.length}',
+          );
+        }
+        request.response.add(payload.sublist(start, end + 1));
+        await request.response.close();
+      });
+      addTearDown(() async {
+        await subscription.cancel();
+        await server.close(force: true);
+      });
+
+      final destination = '${temporary.path}/video.mkv';
+      await File(destination).writeAsString('keep me');
+      await expectLater(
+        MediaDownloadTask(chunkSize: 64, retryDelay: Duration.zero).download(
+          streamUrl: 'http://127.0.0.1:${server.port}/video.mkv',
+          destinationPath: destination,
+          expectedSize: BigInt.from(payload.length),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      expect(attempts, 2);
+      expect(await File(destination).readAsString(), 'keep me');
+    },
+  );
+
+  test('a changed total during resume is fatal and is not retried', () async {
+    final payload = List<int>.generate(128, (index) => index % 233);
+    var attempts = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((request) async {
+      attempts++;
+      final range = request.headers.value(HttpHeaders.rangeHeader)!;
+      final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range)!;
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2)!);
+      final body = payload.sublist(start, end + 1);
+      request.response
+        ..statusCode = HttpStatus.partialContent
+        ..contentLength = body.length
+        ..headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-$end/${attempts == 1 ? payload.length : 999}',
+        );
+      request.response.add(body);
+      await request.response.close();
+    });
+    addTearDown(() async {
+      await subscription.cancel();
+      await server.close(force: true);
+    });
+
+    final destination = '${temporary.path}/video.mkv';
+    await File(destination).writeAsString('keep me');
+    await expectLater(
+      MediaDownloadTask(chunkSize: 64, retryDelay: Duration.zero).download(
+        streamUrl: 'http://127.0.0.1:${server.port}/video.mkv',
+        destinationPath: destination,
+        expectedSize: BigInt.from(payload.length),
+      ),
+      throwsA(isA<HttpException>()),
+    );
+    expect(attempts, 2);
+    expect(await File(destination).readAsString(), 'keep me');
+  });
+
+  test('a mismatched Content-Length during resume is fatal', () async {
+    final payload = List<int>.generate(128, (index) => index % 229);
+    var attempts = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((request) async {
+      attempts++;
+      final range = request.headers.value(HttpHeaders.rangeHeader)!;
+      final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range)!;
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2)!);
+      final body = payload.sublist(start, end + 1);
+      request.response
+        ..statusCode = HttpStatus.partialContent
+        ..contentLength = body.length + (attempts == 1 ? 0 : 1)
+        ..headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-$end/${payload.length}',
+        );
+      request.response.add(body);
+      try {
+        await request.response.close();
+      } catch (_) {}
+    });
+    addTearDown(() async {
+      await subscription.cancel();
+      await server.close(force: true);
+    });
+
+    final destination = '${temporary.path}/video.mkv';
+    await File(destination).writeAsString('keep me');
+    await expectLater(
+      MediaDownloadTask(chunkSize: 64, retryDelay: Duration.zero).download(
+        streamUrl: 'http://127.0.0.1:${server.port}/video.mkv',
+        destinationPath: destination,
+        expectedSize: BigInt.from(payload.length),
+      ),
+      throwsA(isA<HttpException>()),
+    );
+    expect(attempts, 2);
+    expect(await File(destination).readAsString(), 'keep me');
+  });
+
+  test('cancellation during retry backoff prevents another request', () async {
+    final payload = List<int>.generate(128, (index) => index % 227);
+    var attempts = 0;
+    final firstRequest = Completer<void>();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((request) async {
+      attempts++;
+      if (!firstRequest.isCompleted) firstRequest.complete();
+      request.response
+        ..statusCode = HttpStatus.partialContent
+        ..contentLength = 64
+        ..headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-63/128');
+      request.response.add(payload.take(10).toList());
+      try {
+        await request.response.close();
+      } catch (_) {}
+    });
+    addTearDown(() async {
+      await subscription.cancel();
+      await server.close(force: true);
+    });
+
+    final task = MediaDownloadTask(
+      chunkSize: 64,
+      retryDelay: const Duration(seconds: 30),
+    );
+    final destination = '${temporary.path}/video.mkv';
+    final download = task.download(
+      streamUrl: 'http://127.0.0.1:${server.port}/video.mkv',
+      destinationPath: destination,
+      expectedSize: BigInt.from(payload.length),
+    );
+    await firstRequest.future.timeout(const Duration(seconds: 5));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    task.cancel();
+    task.cancel();
+
+    await expectLater(download, throwsA(isA<MediaDownloadCancelled>()));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(attempts, 1);
+    expect(await File(destination).exists(), isFalse);
+  });
+
+  test('cancellation in beforeFinalize restores the previous target', () async {
+    final payload = List<int>.generate(64, (index) => index % 223);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((request) async {
+      request.response
+        ..statusCode = HttpStatus.partialContent
+        ..contentLength = payload.length
+        ..headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-63/64');
+      request.response.add(payload);
+      await request.response.close();
+    });
+    addTearDown(() async {
+      await subscription.cancel();
+      await server.close(force: true);
+    });
+
+    late MediaDownloadTask task;
+    final destination = '${temporary.path}/video.mkv';
+    await File(destination).writeAsString('keep me');
+    task = MediaDownloadTask(
+      chunkSize: 64,
+      beforeFinalize: () async => task.cancel(),
+    );
+    await expectLater(
+      task.download(
+        streamUrl: 'http://127.0.0.1:${server.port}/video.mkv',
+        destinationPath: destination,
+        expectedSize: BigInt.from(payload.length),
+      ),
+      throwsA(isA<MediaDownloadCancelled>()),
+    );
+    expect(await File(destination).readAsString(), 'keep me');
+    expect(await temporary.list().length, 1);
+  });
+
+  test(
+    'a stalled chunk retries while slow progress can still succeed',
+    () async {
+      final payload = List<int>.generate(64, (index) => index % 211);
+      var attempts = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final subscription = server.listen((request) async {
+        attempts++;
+        request.response
+          ..statusCode = HttpStatus.partialContent
+          ..contentLength = payload.length
+          ..headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-63/64');
+        if (attempts == 1) {
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        }
+        try {
+          request.response.add(payload.take(32).toList());
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          request.response.add(payload.skip(32).toList());
+          await request.response.close();
+        } catch (_) {}
+      });
+      addTearDown(() async {
+        await subscription.cancel();
+        await server.close(force: true);
+      });
+
+      final destination = '${temporary.path}/video.mkv';
+      await MediaDownloadTask(
+        chunkSize: 64,
+        retryDelay: Duration.zero,
+        stallTimeout: const Duration(milliseconds: 80),
+      ).download(
+        streamUrl: 'http://127.0.0.1:${server.port}/video.mkv',
+        destinationPath: destination,
+        expectedSize: BigInt.from(payload.length),
+      );
+      expect(attempts, 2);
+      expect(await File(destination).readAsBytes(), payload);
     },
   );
 

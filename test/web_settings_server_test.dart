@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -56,12 +57,39 @@ class _HttpResult {
       (jsonDecode(body) as Map).cast<String, dynamic>();
 }
 
+class _GatedProviderStore extends ProviderSettingsStore {
+  final loadStarted = Completer<void>();
+  final loadRelease = Completer<List<ProviderProfile>>();
+  final replaceStarted = Completer<void>();
+  final replaceRelease = Completer<void>();
+  var gateNextLoad = false;
+
+  @override
+  Future<List<ProviderProfile>> loadProfiles() {
+    if (!gateNextLoad) return super.loadProfiles();
+    gateNextLoad = false;
+    loadStarted.complete();
+    return loadRelease.future;
+  }
+
+  @override
+  Future<void> replaceProfiles(
+    List<ProviderProfile> profiles, {
+    String? activeProfileId,
+  }) async {
+    replaceStarted.complete();
+    await replaceRelease.future;
+  }
+}
+
 Future<_HttpResult> _request(
   WebSettingsServer server, {
   String method = 'GET',
   String path = '/api/settings',
   String? token,
   bool tokenInQuery = false,
+  String? pairingCode,
+  bool includePairingCode = true,
   Object? body,
   List<int>? rawBody,
   bool chunked = false,
@@ -82,6 +110,12 @@ Future<_HttpResult> _request(
     final request = await client.openUrl(method, uri);
     if (token != null && !tokenInQuery) {
       request.headers.set('x-token', token);
+    }
+    if (includePairingCode) {
+      request.headers.set(
+        'x-pairing-code',
+        pairingCode ?? server.activePairingCode ?? '',
+      );
     }
     if (hostHeader != null) {
       request.headers.set(HttpHeaders.hostHeader, hostHeader);
@@ -132,10 +166,15 @@ void main() {
   final servers = <WebSettingsServer>[];
   final appliedUserAgents = <String>[];
 
-  WebSettingsServer createServer() {
+  WebSettingsServer createServer({
+    String Function()? pairingCodeGenerator,
+    ProviderSettingsStore? providerStore,
+  }) {
     final server = WebSettingsServer(
       bindAddress: InternetAddress.loopbackIPv4,
       startPort: 0,
+      providerStore: providerStore,
+      pairingCodeGenerator: pairingCodeGenerator,
       httpApply: (value) async => appliedUserAgents.add(value),
     );
     servers.add(server);
@@ -198,6 +237,9 @@ void main() {
       expect(server.port, greaterThan(0));
       expect(server.token, hasLength(26));
       expect(server.token, matches(RegExp(r'^[A-Z2-9]+$')));
+      expect(server.activePairingCode, matches(RegExp(r'^\d{6}$')));
+      expect(server.activeUrl, isNot(contains(server.activePairingCode!)));
+      expect(_memoryStorage.values, isNot(contains(server.activePairingCode)));
       expect(_memoryStorage['web.token'], server.token);
       expect(server.activeUrl, startsWith('http://127.0.0.1:${server.port}/'));
 
@@ -236,10 +278,288 @@ void main() {
       expect(html.statusCode, HttpStatus.ok);
       expect(html.body, contains('http_userAgent'));
       expect(html.body, contains('activeProvider'));
+      expect(html.body, contains('id="pairing_gate"'));
+      expect(html.body, contains('id="editor_main" hidden'));
+      expect(html.body, isNot(contains(server.activePairingCode!)));
       expect(
         html.headers.value('content-security-policy'),
         contains("default-src 'self'"),
       );
+    },
+  );
+
+  test(
+    'pairing code gates API data and changes on refresh and restart',
+    () async {
+      final codes = <String>['123456', '654321', '111111', '222222'];
+      var index = 0;
+      String nextCode() => codes[index++ % codes.length];
+      final server = createServer(pairingCodeGenerator: nextCode);
+      await Future.wait([server.start(), server.start(), server.start()]);
+      await server.start();
+
+      expect(index, 1);
+      expect(server.activePairingCode, '123456');
+      expect(server.activeUrl, isNot(contains('123456')));
+      final missing = await _request(
+        server,
+        token: server.token,
+        includePairingCode: false,
+      );
+      expect(missing.statusCode, HttpStatus.forbidden);
+      expect(missing.json['error'], 'pairing required');
+      expect(missing.body, isNot(contains('news.example.com')));
+
+      final queryToken = await _request(
+        server,
+        token: server.token,
+        tokenInQuery: true,
+        pairingCode: '123456',
+      );
+      expect(queryToken.statusCode, HttpStatus.forbidden);
+
+      final wrong = await _request(
+        server,
+        token: server.token,
+        pairingCode: '000000',
+      );
+      expect(wrong.statusCode, HttpStatus.forbidden);
+      expect(wrong.json['error'], 'pairing failed');
+      final valid = await _request(
+        server,
+        token: server.token,
+        pairingCode: '123456',
+      );
+      expect(valid.statusCode, HttpStatus.ok);
+
+      expect(await server.refreshPairingCode(), '654321');
+      final oldCode = await _request(
+        server,
+        token: server.token,
+        pairingCode: '123456',
+      );
+      expect(oldCode.statusCode, HttpStatus.forbidden);
+      final refreshed = await _request(
+        server,
+        token: server.token,
+        pairingCode: '654321',
+      );
+      expect(refreshed.statusCode, HttpStatus.ok);
+
+      await server.stop();
+      expect(server.activePairingCode, isNull);
+      await server.start();
+      expect(server.activePairingCode, '111111');
+      final restarted = await _request(
+        server,
+        token: server.token,
+        pairingCode: '111111',
+      );
+      expect(restarted.statusCode, HttpStatus.ok);
+      expect(_memoryStorage.values, isNot(contains('654321')));
+    },
+  );
+
+  test(
+    'failed pairing attempts lock without allowing parallel bypass',
+    () async {
+      var refreshed = false;
+      final server = createServer(
+        pairingCodeGenerator: () => refreshed ? '654321' : '123456',
+      );
+      await server.start();
+      for (var i = 0; i < 3; i++) {
+        final missing = await _request(
+          server,
+          token: server.token,
+          includePairingCode: false,
+        );
+        expect(missing.statusCode, HttpStatus.forbidden);
+      }
+      expect(server.isPairingLocked, isFalse);
+
+      final responses = await Future.wait([
+        for (var i = 0; i < 5; i++)
+          _request(server, token: server.token, pairingCode: '000000'),
+      ]);
+      expect(
+        responses.map((response) => response.statusCode),
+        containsAllInOrder([
+          ...List.filled(4, HttpStatus.forbidden),
+          HttpStatus.tooManyRequests,
+        ]),
+      );
+      expect(server.isPairingLocked, isTrue);
+      final correctAfterLock = await _request(
+        server,
+        token: server.token,
+        pairingCode: '123456',
+      );
+      expect(correctAfterLock.statusCode, HttpStatus.tooManyRequests);
+      expect(correctAfterLock.body, isNot(contains(server.token)));
+      expect(correctAfterLock.body, isNot(contains('123456')));
+
+      for (var i = 0; i < 6; i++) {
+        final wrongToken = await _request(
+          server,
+          token: 'wrong-token',
+          pairingCode: '000000',
+        );
+        expect(wrongToken.statusCode, HttpStatus.forbidden);
+      }
+      expect(server.isPairingLocked, isTrue);
+
+      // A local code refresh is the only recovery; successful API calls do not
+      // reset the failure counter by themselves.
+      refreshed = true;
+      expect(await server.refreshPairingCode(), '654321');
+      expect(server.isPairingLocked, isFalse);
+      final validAfterRefresh = await _request(
+        server,
+        token: server.token,
+        pairingCode: '654321',
+      );
+      expect(validAfterRefresh.statusCode, HttpStatus.ok);
+    },
+  );
+
+  test(
+    'wrong pairing PUT writes nothing and never publishes a revision',
+    () async {
+      await seedRollbackData();
+      final server = createServer(pairingCodeGenerator: () => '123456');
+      await server.start();
+      final before = Map<String, String>.of(_memoryStorage);
+      final revision = settingsRevision.value;
+      final response = await _request(
+        server,
+        method: 'PUT',
+        token: server.token,
+        pairingCode: '000000',
+        body: rollbackBody(),
+      );
+
+      expect(response.statusCode, HttpStatus.forbidden);
+      expect(settingsRevision.value, revision);
+      expect(_memoryStorage, before);
+      expect(response.body, isNot(contains(server.token)));
+      expect(response.body, isNot(contains('TESTPASS123')));
+    },
+  );
+
+  test('a slow GET cannot return settings after pairing changes', () async {
+    final providerStore = _GatedProviderStore();
+    final codes = <String>['123456', '654321'];
+    var index = 0;
+    final server = createServer(
+      providerStore: providerStore,
+      pairingCodeGenerator: () => codes[index++ % codes.length],
+    );
+    await server.start();
+    providerStore.gateNextLoad = true;
+    final pending = _request(
+      server,
+      token: server.token,
+      pairingCode: '123456',
+    );
+    await providerStore.loadStarted.future.timeout(const Duration(seconds: 5));
+    expect(await server.refreshPairingCode(), '654321');
+    providerStore.loadRelease.complete(const []);
+
+    final stale = await pending;
+    expect(stale.statusCode, HttpStatus.forbidden);
+    expect(stale.json['error'], 'pairing changed');
+    final current = await _request(
+      server,
+      token: server.token,
+      pairingCode: '654321',
+    );
+    expect(current.statusCode, HttpStatus.ok);
+  });
+
+  test('a chunked PUT completed after pairing changes cannot write', () async {
+    await seedRollbackData();
+    final codes = <String>['123456', '654321'];
+    var index = 0;
+    final server = createServer(
+      pairingCodeGenerator: () => codes[index++ % codes.length],
+    );
+    await server.start();
+    final before = Map<String, String>.of(_memoryStorage);
+    final revision = settingsRevision.value;
+    final client = HttpClient();
+    try {
+      final request = await client.openUrl(
+        'PUT',
+        Uri(
+          scheme: 'http',
+          host: InternetAddress.loopbackIPv4.address,
+          port: server.port,
+          path: '/api/settings',
+        ),
+      );
+      request.headers
+        ..set('x-token', server.token)
+        ..set('x-pairing-code', '123456')
+        ..contentType = ContentType.json
+        ..chunkedTransferEncoding = true;
+      request.contentLength = -1;
+      final bytes = utf8.encode(jsonEncode(rollbackBody()));
+      request.add(bytes.take(bytes.length ~/ 2).toList());
+      await request.flush();
+      // Let the server accept the first half with the old code before rotating.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(await server.refreshPairingCode(), '654321');
+      request.add(bytes.skip(bytes.length ~/ 2).toList());
+      final response = await request.close();
+      final text = await utf8.decoder.bind(response).join();
+
+      expect(response.statusCode, HttpStatus.forbidden);
+      expect(jsonDecode(text)['error'], 'pairing changed');
+      expect(settingsRevision.value, revision);
+      expect(_memoryStorage, before);
+    } finally {
+      client.close(force: true);
+    }
+  });
+
+  test(
+    'pairing refresh waits for an authorized write before rotating',
+    () async {
+      await seedRollbackData();
+      final providerStore = _GatedProviderStore();
+      final codes = <String>['123456', '654321'];
+      var index = 0;
+      final server = createServer(
+        providerStore: providerStore,
+        pairingCodeGenerator: () => codes[index++ % codes.length],
+      );
+      await server.start();
+      final revision = settingsRevision.value;
+      final pendingPut = _request(
+        server,
+        method: 'PUT',
+        token: server.token,
+        pairingCode: '123456',
+        body: rollbackBody(),
+      );
+      await providerStore.replaceStarted.future.timeout(
+        const Duration(seconds: 5),
+      );
+
+      var refreshCompleted = false;
+      final refresh = server.refreshPairingCode().then((code) {
+        refreshCompleted = true;
+        return code;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(refreshCompleted, isFalse);
+      providerStore.replaceRelease.complete();
+
+      expect((await pendingPut).statusCode, HttpStatus.ok);
+      expect(settingsRevision.value, revision + 1);
+      expect(await refresh, '654321');
+      expect(refreshCompleted, isTrue);
     },
   );
 

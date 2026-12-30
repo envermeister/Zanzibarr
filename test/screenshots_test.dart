@@ -98,6 +98,12 @@ ThemeData _screenshotTheme(Brightness brightness) {
       backgroundColor: isDark
           ? const Color(0xF228282C)
           : const Color(0xF2323236),
+      contentTextStyle: const TextStyle(
+        color: Color(0xFFFFF59D),
+        fontWeight: FontWeight.w600,
+      ),
+      actionTextColor: const Color(0xFFFFF59D),
+      closeIconColor: const Color(0xFFFFF59D),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     tooltipTheme: TooltipThemeData(

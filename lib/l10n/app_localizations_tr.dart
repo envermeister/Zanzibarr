@@ -1054,6 +1054,20 @@ class AppLocalizationsTr extends AppLocalizations {
       'Kullanılabilir yerel ağ adresi bulunamadı; telefon bu ayar sayfasını QR koduyla açamaz.';
 
   @override
+  String get settingsWebPairingCodeLabel => 'Eşleştirme kodu';
+
+  @override
+  String get settingsWebPairingCodeHint =>
+      'Ayarları açmak için bu kodu mobil tarayıcıya gir. Her sunucu başlangıcında yeni kod üretilir. Sayfa hâlâ şifrelenmemiş HTTP kullanır; yalnızca güvenilir yerel ağda kullan.';
+
+  @override
+  String get settingsWebNewCode => 'Yeni kod';
+
+  @override
+  String get settingsWebPairingLocked =>
+      'Başarısız denemeler sonrasında eşleştirme kilitlendi. Tarayıcıları açmak için yeni kod üret.';
+
+  @override
   String get externalPlayerPreferenceLabel => 'Harici oynatıcı';
 
   @override

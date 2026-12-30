@@ -161,6 +161,36 @@ class _GatedIndexerStore extends _FakeIndexerStore {
   }
 }
 
+class _FakeWebSettingsServer extends WebSettingsServer {
+  _FakeWebSettingsServer(this.codes);
+
+  final List<String> codes;
+  var _index = 0;
+  String? _code;
+
+  @override
+  String? get activePairingCode => _code;
+
+  @override
+  Future<void> start() async {
+    _code = codes[_index++ % codes.length];
+    activeUrl = 'http://192.168.1.20:8099/?t=TESTTOKEN';
+  }
+
+  @override
+  Future<void> stop() async {
+    activeUrl = null;
+    _code = null;
+  }
+
+  @override
+  Future<String?> refreshPairingCode() async {
+    if (activeUrl == null) return null;
+    _code = codes[_index++ % codes.length];
+    return _code;
+  }
+}
+
 class _FakeUiPreferencesStore extends UiPreferencesStore {
   PlaybackDefaults value = const PlaybackDefaults();
   final writes = <PlaybackDefaults>[];
@@ -1075,6 +1105,48 @@ void main() {
       await tester.pumpWithL10n(SettingsScreen(store: _FakeStore()));
       await tester.pumpAndSettle();
       expect(find.byType(QrImageView), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'web pairing kodu yenilenir, loopbackte kalır ve stop ile silinir',
+    (tester) async {
+      final server = _FakeWebSettingsServer(['123456', '654321']);
+      await server.start();
+      addTearDown(() => server.stop());
+
+      _tallSurface(tester);
+      await tester.pumpWithL10n(
+        SettingsScreen(store: _FakeStore(), webServer: server),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.text('Eşleştirme kodu'), findsOneWidget);
+      expect(find.text('123456'), findsOneWidget);
+      expect(webSettingsQrPayload(server.activeUrl), isNot(contains('123456')));
+
+      await tester.tap(find.text('Yeni kod'));
+      await tester.pump();
+      expect(find.text('654321'), findsOneWidget);
+      expect(find.text('123456'), findsNothing);
+
+      server.activeUrl = 'http://127.0.0.1:8099/?t=TESTTOKEN';
+      await tester.pumpWithL10n(
+        SettingsScreen(store: _FakeStore(), webServer: server),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsNothing);
+      expect(find.text('654321'), findsOneWidget);
+
+      await server.stop();
+      await tester.pumpWithL10n(
+        SettingsScreen(store: _FakeStore(), webServer: server),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsNothing);
+      expect(find.text('654321'), findsNothing);
+      expect(find.text('Eşleştirme kodu'), findsNothing);
     },
   );
 

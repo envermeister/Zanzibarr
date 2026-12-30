@@ -327,6 +327,14 @@ class ZanzibarrApp extends StatelessWidget {
   SnackBarThemeData _snackBarTheme(Color background) => SnackBarThemeData(
     behavior: SnackBarBehavior.floating,
     backgroundColor: background,
+    // Both app themes use a dark SnackBar surface. Keep every toast readable
+    // instead of inheriting the dark theme's low-contrast inverse-surface text.
+    contentTextStyle: const TextStyle(
+      color: Color(0xFFFFF59D),
+      fontWeight: FontWeight.w600,
+    ),
+    actionTextColor: const Color(0xFFFFF59D),
+    closeIconColor: const Color(0xFFFFF59D),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
   );
 

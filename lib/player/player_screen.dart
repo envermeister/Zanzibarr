@@ -370,6 +370,7 @@ class PlayerScreenState extends State<PlayerScreen>
   @override
   Future<void> resumeForBackground() async {
     _backgroundPauseRequested = false;
+    if (_mediaDownloadStarting || _mediaDownloadTask != null) return;
     if (!_resumeWhenForeground || !_playbackReady) return;
     _resumeWhenForeground = false;
     try {
@@ -458,6 +459,12 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     if (!mediaDownloadSupported) return;
     _mediaDownloadStarting = true;
+    // Do not let an episode transition or a pending seek resume playback while
+    // the native save dialog or the full-file download is active.
+    if (mounted && _upNext != null) setState(() => _upNext = null);
+    _scrubGeneration++;
+    _fastScanTimer?.cancel();
+    _fastScanDirection = 0;
     ValueNotifier<MediaDownloadProgress>? progress;
     var dialogAttached = false;
     try {
@@ -476,9 +483,13 @@ class PlayerScreenState extends State<PlayerScreen>
         return;
       }
       if (location == null || !mounted) return;
+      // The save dialog may outlive an episode transition or an external stop.
+      // Never download through a different media session than the one the user
+      // originally selected.
+      if (_nativeStream?.sessionId != stream.sessionId) return;
       await _saveHistoryPosition();
       await _player.pause();
-      if (!mounted) return;
+      if (!mounted || _nativeStream?.sessionId != stream.sessionId) return;
 
       final task = MediaDownloadTask();
       _mediaDownloadTask = task;
@@ -1144,7 +1155,9 @@ class PlayerScreenState extends State<PlayerScreen>
   Future<void> _playUpNextNow() async {
     final next = _upNext;
     if (next == null) return;
-    if (!mounted) return;
+    if (!mounted || _mediaDownloadStarting || _mediaDownloadTask != null) {
+      return;
+    }
     setState(() {
       _upNext = null;
       _queue = _queue.length > 1
@@ -1154,7 +1167,12 @@ class PlayerScreenState extends State<PlayerScreen>
     final store = widget.store ?? ProviderSettingsStore();
     try {
       final settings = await store.load();
-      if (!mounted || !settings.isComplete) return;
+      if (!mounted ||
+          !settings.isComplete ||
+          _mediaDownloadStarting ||
+          _mediaDownloadTask != null) {
+        return;
+      }
       await _openEntry(settings, next.key);
     } catch (error) {
       await _handleStreamStartupError(error);
@@ -1563,6 +1581,9 @@ class PlayerScreenState extends State<PlayerScreen>
   /// kapatılır. Böylece eski bir ekranın gecikmiş dispose'u daha yeni bir
   /// oynatıcı oturumunu yanlışlıkla durduramaz.
   Future<void> _releaseNativeStream() async {
+    // Session teardown cancels only the client-side download. The task never
+    // invokes stopStream itself; its recovery/finalize guards handle cleanup.
+    _mediaDownloadTask?.cancel();
     final sessionId = _nativeStream?.sessionId ?? _pendingSessionId;
     _nativeStream = null;
     _pendingSessionId = null;
@@ -2901,7 +2922,11 @@ class PlayerScreenState extends State<PlayerScreen>
       if (previewDrain != null) await previewDrain;
       if (_disposing || generation != _scrubGeneration) return;
       await _player.seek(target);
-      if (_wasPlayingBeforeScrub) await _player.play();
+      if (_wasPlayingBeforeScrub &&
+          !_mediaDownloadStarting &&
+          _mediaDownloadTask == null) {
+        await _player.play();
+      }
     } catch (error) {
       _showControlError(error);
     } finally {
@@ -3033,7 +3058,12 @@ class PlayerScreenState extends State<PlayerScreen>
     _fastScanDirection = 0;
     final pending = _fastScanSeekFuture;
     if (pending != null) await pending;
-    if (_wasPlayingBeforeScrub && !_disposing) await _player.play();
+    if (_wasPlayingBeforeScrub &&
+        !_disposing &&
+        !_mediaDownloadStarting &&
+        _mediaDownloadTask == null) {
+      await _player.play();
+    }
     _revealControls();
   }
 

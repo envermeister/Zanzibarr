@@ -1044,6 +1044,20 @@ class AppLocalizationsKo extends AppLocalizations {
       'No usable LAN address was found, so a phone cannot open this settings page from the QR code.';
 
   @override
+  String get settingsWebPairingCodeLabel => 'Pairing code';
+
+  @override
+  String get settingsWebPairingCodeHint =>
+      'Enter this code in the mobile browser to unlock Settings. A new code is generated for each server start. The page still uses unencrypted HTTP, so use only a trusted LAN.';
+
+  @override
+  String get settingsWebNewCode => 'New code';
+
+  @override
+  String get settingsWebPairingLocked =>
+      'Pairing is locked after failed attempts. Generate a new code to unlock browsers.';
+
+  @override
   String get externalPlayerPreferenceLabel => 'External player';
 
   @override

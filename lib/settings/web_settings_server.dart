@@ -35,6 +35,7 @@ class WebSettingsServer {
     HttpUserAgentApply? httpApply,
     InternetAddress? bindAddress,
     this.startPort = _defaultPort,
+    this.pairingCodeGenerator,
   }) : _storage = storage ?? const FlutterSecureStorage(),
        _providers = providerStore ?? ProviderSettingsStore(),
        _indexers = indexerStore ?? IndexerSettingsStore(),
@@ -57,6 +58,7 @@ class WebSettingsServer {
 
   static final WebSettingsServer shared = WebSettingsServer();
 
+  final String Function()? pairingCodeGenerator;
   final FlutterSecureStorage _storage;
   final ProviderSettingsStore _providers;
   final IndexerSettingsStore _indexers;
@@ -73,10 +75,45 @@ class WebSettingsServer {
   String _token = '';
   String? activeUrl;
   String? activeError;
+  String? _activePairingCode;
+  String? _lastPairingCode;
+  int _failedPairingAttempts = 0;
+  bool _pairingLocked = false;
+  int _pairingGeneration = 0;
+  bool _stopping = false;
+  late final Random _random = Random.secure();
 
   bool get isRunning => _server != null;
   String get token => _token;
   int get port => _server?.port ?? 0;
+  String? get activePairingCode => _activePairingCode;
+  bool get isPairingLocked => _pairingLocked;
+
+  /// Rotates the pairing credential only when explicitly requested by the
+  /// local app. Existing browsers must pair again; no state is persisted.
+  Future<String?> refreshPairingCode() async {
+    if (_server == null || _stopping) return null;
+    // A refresh never races an already authorized write. The write finishes
+    // before the generation changes; requests after this point use the new code.
+    await _pendingWrite;
+    if (_server == null || _stopping) return null;
+    _startPairingGeneration();
+    return _activePairingCode;
+  }
+
+  void _startPairingGeneration() {
+    String candidate;
+    do {
+      candidate =
+          pairingCodeGenerator?.call() ??
+          _random.nextInt(1000000).toString().padLeft(6, '0');
+    } while (candidate == _lastPairingCode);
+    _activePairingCode = candidate;
+    _lastPairingCode = candidate;
+    _failedPairingAttempts = 0;
+    _pairingLocked = false;
+    _pairingGeneration++;
+  }
 
   /// Starts one listener. Concurrent callers share the same startup operation.
   Future<void> start() => _starting ??= _start().whenComplete(() {
@@ -84,7 +121,7 @@ class WebSettingsServer {
   });
 
   Future<void> _start() async {
-    if (_server != null) return;
+    if (_server != null || _stopping) return;
     activeError = null;
     try {
       _token = await _ensureToken();
@@ -120,11 +157,15 @@ class WebSettingsServer {
         rethrow;
       }
       _server = server;
+      _startPairingGeneration();
       activeUrl = 'http://$host:${server.port}/?t=$_token';
       unawaited(_serve(server));
     } catch (error, stack) {
       final server = _server;
       _server = null;
+      _activePairingCode = null;
+      _failedPairingAttempts = 0;
+      _pairingLocked = false;
       activeUrl = null;
       await server?.close(force: true);
       activeError = error.toString();
@@ -133,12 +174,23 @@ class WebSettingsServer {
   }
 
   Future<void> stop() async {
-    await _starting;
-    final server = _server;
-    _server = null;
-    activeUrl = null;
-    activeError = null;
-    await server?.close(force: true);
+    if (_stopping) return;
+    _stopping = true;
+    try {
+      await _starting;
+      await _pendingWrite;
+      final server = _server;
+      _pairingGeneration++;
+      _server = null;
+      _activePairingCode = null;
+      _failedPairingAttempts = 0;
+      _pairingLocked = false;
+      activeUrl = null;
+      activeError = null;
+      await server?.close(force: true);
+    } finally {
+      _stopping = false;
+    }
   }
 
   Future<void> _serve(HttpServer server) async {
@@ -163,15 +215,29 @@ class WebSettingsServer {
       final isHtml =
           (path == '/' || path == '/index.html') &&
           (request.method == 'GET' || request.method == 'HEAD');
-      if (!_validHost(request) ||
+      if (_stopping ||
+          !_validHost(request) ||
           !_authorized(request, allowQueryToken: isHtml)) {
         await _json(response, HttpStatus.forbidden, {'error': 'forbidden'});
         return;
       }
       if (path == '/api/settings') {
+        final pairingError = _pairingError(request);
+        if (pairingError != null) {
+          await _json(response, pairingError.$1, {'error': pairingError.$2});
+          return;
+        }
+        final pairingGeneration = _pairingGeneration;
         switch (request.method) {
           case 'GET':
-            await _json(response, HttpStatus.ok, await _readSettings());
+            final settings = await _readSettings();
+            if (!_pairingIsCurrent(pairingGeneration)) {
+              await _json(response, HttpStatus.forbidden, {
+                'error': 'pairing changed',
+              });
+              return;
+            }
+            await _json(response, HttpStatus.ok, settings);
             return;
           case 'PUT':
             if (!_sameOriginMutation(request)) {
@@ -194,7 +260,22 @@ class WebSettingsServer {
               return;
             }
             final decoded = await _readJsonObject(request);
-            final counts = await _serializeWrite(() => _apply(decoded));
+            if (!_pairingIsCurrent(pairingGeneration)) {
+              await _json(response, HttpStatus.forbidden, {
+                'error': 'pairing changed',
+              });
+              return;
+            }
+            final counts = await _serializeWrite<Map<String, int>?>(() async {
+              if (!_pairingIsCurrent(pairingGeneration)) return null;
+              return _apply(decoded);
+            });
+            if (counts == null) {
+              await _json(response, HttpStatus.forbidden, {
+                'error': 'pairing changed',
+              });
+              return;
+            }
             settingsRevision.value++;
             await _json(response, HttpStatus.ok, {'ok': true, ...counts});
             return;
@@ -272,6 +353,41 @@ class WebSettingsServer {
     } on FormatException {
       throw const FormatException('invalid JSON body');
     }
+  }
+
+  bool _pairingIsCurrent(int generation) =>
+      generation == _pairingGeneration && !_stopping;
+
+  /// Returns a bounded, non-secret pairing failure. Host and token checks run
+  /// before this method, so an attacker without the QR token cannot lock the
+  /// code. The check/counter update is synchronous and therefore race-safe.
+  (int, String)? _pairingError(HttpRequest request) {
+    if (_pairingLocked) {
+      return (HttpStatus.tooManyRequests, 'pairing locked');
+    }
+    final supplied = request.headers.value('x-pairing-code') ?? '';
+    if (supplied.isEmpty) {
+      return (HttpStatus.forbidden, 'pairing required');
+    }
+    final active = _activePairingCode;
+    if (active == null || active.length != 6 || supplied.length != 6) {
+      return _recordPairingFailure();
+    }
+    var difference = 0;
+    for (var i = 0; i < active.length; i++) {
+      difference |= active.codeUnitAt(i) ^ supplied.codeUnitAt(i);
+    }
+    if (difference != 0) return _recordPairingFailure();
+    return null;
+  }
+
+  (int, String) _recordPairingFailure() {
+    _failedPairingAttempts++;
+    if (_failedPairingAttempts >= 5) {
+      _pairingLocked = true;
+      return (HttpStatus.tooManyRequests, 'pairing locked');
+    }
+    return (HttpStatus.forbidden, 'pairing failed');
   }
 
   bool _authorized(HttpRequest request, {required bool allowQueryToken}) {

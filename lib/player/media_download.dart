@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -38,19 +40,36 @@ class MediaDownloadCancelled implements Exception {
 /// Streams the decoded video from the active engine session to a local file.
 /// This is an explicit full-download action, separate from lazy playback.
 class MediaDownloadTask {
-  MediaDownloadTask({@visibleForTesting this.beforeFinalize});
+  MediaDownloadTask({
+    @visibleForTesting this.beforeFinalize,
+    @visibleForTesting int chunkSize = _defaultChunkSize,
+    @visibleForTesting this.retryDelay = const Duration(milliseconds: 250),
+    @visibleForTesting this.stallTimeout = const Duration(minutes: 5),
+  }) : assert(chunkSize > 0),
+       _chunkSize = chunkSize;
+
+  static const _defaultChunkSize = 8 * 1024 * 1024;
+  static const _maxAttempts = 3;
 
   @visibleForTesting
   final Future<void> Function()? beforeFinalize;
+  final int _chunkSize;
+  final Duration retryDelay;
+  final Duration stallTimeout;
   HttpClient? _client;
+  Timer? _retryTimer;
+  Completer<void>? _retryCompleter;
   bool _started = false;
   bool _cancelled = false;
 
   bool get isCancelled => _cancelled;
 
   void cancel() {
+    if (_cancelled) return;
     _cancelled = true;
     _client?.close(force: true);
+    final retry = _retryCompleter;
+    if (retry != null && !retry.isCompleted) retry.complete();
   }
 
   Future<void> download({
@@ -81,44 +100,28 @@ class MediaDownloadTask {
       if (_cancelled) throw const MediaDownloadCancelled();
       final client = HttpClient()..autoUncompress = false;
       _client = client;
-      final request = await client.getUrl(uri);
-      request.followRedirects = false;
-      request.headers
-        ..set(HttpHeaders.rangeHeader, 'bytes=0-')
-        ..set(HttpHeaders.acceptEncodingHeader, 'identity');
-      httpUserAgentHeaders.forEach(request.headers.set);
-      final response = await request.close();
-      if (_cancelled) throw const MediaDownloadCancelled();
-      if (response.statusCode != HttpStatus.ok &&
-          response.statusCode != HttpStatus.partialContent) {
-        throw HttpException('unexpected HTTP ${response.statusCode}', uri: uri);
-      }
-      if (response.statusCode == HttpStatus.partialContent) {
-        final contentRange = response.headers
-            .value(HttpHeaders.contentRangeHeader)
-            ?.toLowerCase()
-            .replaceAll(' ', '');
-        if (contentRange != 'bytes0-${total - 1}/$total') {
-          throw HttpException('unexpected Content-Range', uri: uri);
-        }
-      }
-      if (response.contentLength != total) {
-        throw HttpException(
-          'content length ${response.contentLength} does not match $total',
-          uri: uri,
-        );
-      }
       final sink = partial.openWrite();
       try {
-        await for (final chunk in response) {
+        while (received < total) {
           if (_cancelled) throw const MediaDownloadCancelled();
+          final endExclusive = math.min(received + _chunkSize, total);
+          final chunk = await _downloadChunkWithRetries(
+            client: client,
+            uri: uri,
+            start: received,
+            endExclusive: endExclusive,
+            total: total,
+          );
+          // A chunk reaches disk only after its complete HTTP body has passed
+          // the exact Range and length checks. Flush applies disk backpressure
+          // before progress advances, and a partial chunk is never appended.
           sink.add(chunk);
-          received += chunk.length.toInt();
+          await sink.flush();
+          received += chunk.length;
           onProgress?.call(
             MediaDownloadProgress(receivedBytes: received, totalBytes: total),
           );
         }
-        await sink.flush();
       } finally {
         await sink.close();
       }
@@ -137,6 +140,7 @@ class MediaDownloadTask {
         hadPrevious = true;
       }
       await beforeFinalize?.call();
+      if (_cancelled) throw const MediaDownloadCancelled();
       await partial.rename(target.path);
       // The completed target is now committed. A backup left behind by a best-
       // effort cleanup is harmless; it must never turn into a false failure.
@@ -157,6 +161,9 @@ class MediaDownloadTask {
     } finally {
       _client?.close(force: true);
       _client = null;
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _retryCompleter = null;
       if (!hadPrevious && await temporaryDirectory.exists()) {
         try {
           await temporaryDirectory.delete(recursive: true);
@@ -166,6 +173,158 @@ class MediaDownloadTask {
       }
     }
   }
+
+  Future<List<int>> _downloadChunkWithRetries({
+    required HttpClient client,
+    required Uri uri,
+    required int start,
+    required int endExclusive,
+    required int total,
+  }) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await _fetchChunk(
+          client: client,
+          uri: uri,
+          start: start,
+          endExclusive: endExclusive,
+          total: total,
+        );
+      } on _RetryableChunkException {
+        if (attempt >= _maxAttempts || _cancelled) {
+          if (_cancelled) throw const MediaDownloadCancelled();
+          rethrow;
+        }
+      } on SocketException {
+        if (attempt >= _maxAttempts || _cancelled) {
+          if (_cancelled) throw const MediaDownloadCancelled();
+          rethrow;
+        }
+      } on TimeoutException {
+        if (attempt >= _maxAttempts || _cancelled) {
+          if (_cancelled) throw const MediaDownloadCancelled();
+          rethrow;
+        }
+      }
+      if (_cancelled) throw const MediaDownloadCancelled();
+      await _waitForRetry();
+    }
+  }
+
+  Future<List<int>> _fetchChunk({
+    required HttpClient client,
+    required Uri uri,
+    required int start,
+    required int endExclusive,
+    required int total,
+  }) async {
+    final expectedLength = endExclusive - start;
+    late final HttpClientResponse response;
+    try {
+      final request = await client.getUrl(uri);
+      request.followRedirects = false;
+      request.headers
+        ..set(HttpHeaders.rangeHeader, 'bytes=$start-${endExclusive - 1}')
+        ..set(HttpHeaders.acceptEncodingHeader, 'identity');
+      httpUserAgentHeaders.forEach(request.headers.set);
+      response = await request.close().timeout(stallTimeout);
+    } on HttpException catch (error) {
+      if (_isEarlyEof(error)) throw _RetryableChunkException(error);
+      throw _ProtocolException(error.message, uri: error.uri ?? uri);
+    } on SocketException catch (error) {
+      throw _RetryableChunkException(error);
+    } on TimeoutException catch (error) {
+      throw _RetryableChunkException(error);
+    }
+    if (_cancelled) throw const MediaDownloadCancelled();
+    if (_retryableStatuses.contains(response.statusCode)) {
+      throw _RetryableChunkException(
+        HttpException('temporary HTTP ${response.statusCode}', uri: uri),
+      );
+    }
+    if (response.statusCode != HttpStatus.partialContent) {
+      throw _ProtocolException(
+        'unexpected HTTP ${response.statusCode}; expected 206',
+        uri: uri,
+      );
+    }
+    final contentRange = response.headers
+        .value(HttpHeaders.contentRangeHeader)
+        ?.toLowerCase()
+        .replaceAll(' ', '');
+    if (contentRange != 'bytes$start-${endExclusive - 1}/$total') {
+      throw _ProtocolException('unexpected Content-Range', uri: uri);
+    }
+    if (response.contentLength != expectedLength) {
+      throw _ProtocolException(
+        'content length ${response.contentLength} does not match '
+        '$expectedLength',
+        uri: uri,
+      );
+    }
+
+    final bytes = BytesBuilder(copy: false);
+    try {
+      await for (final chunk in response.timeout(stallTimeout)) {
+        if (_cancelled) throw const MediaDownloadCancelled();
+        if (bytes.length + chunk.length > expectedLength) {
+          throw _ProtocolException('response exceeds the requested range');
+        }
+        bytes.add(chunk);
+      }
+    } on _ProtocolException {
+      rethrow;
+    } on HttpException catch (error) {
+      if (_isEarlyEof(error)) throw _RetryableChunkException(error);
+      throw _ProtocolException(error.message, uri: error.uri ?? uri);
+    } on SocketException catch (error) {
+      throw _RetryableChunkException(error);
+    } on TimeoutException catch (error) {
+      throw _RetryableChunkException(error);
+    }
+    if (bytes.length != expectedLength) {
+      throw _RetryableChunkException(
+        HttpException(
+          'connection closed at byte ${start + bytes.length} while receiving '
+          'range $start-${endExclusive - 1}',
+          uri: uri,
+        ),
+      );
+    }
+    return bytes.takeBytes();
+  }
+
+  Future<void> _waitForRetry() async {
+    if (_cancelled) throw const MediaDownloadCancelled();
+    if (retryDelay <= Duration.zero) return;
+    final completer = Completer<void>();
+    _retryCompleter = completer;
+    _retryTimer = Timer(retryDelay, () {
+      if (!completer.isCompleted) completer.complete();
+    });
+    try {
+      await completer.future;
+    } finally {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _retryCompleter = null;
+    }
+    if (_cancelled) throw const MediaDownloadCancelled();
+  }
+
+  static bool _isEarlyEof(HttpException error) {
+    final message = error.message.toLowerCase();
+    return message.contains('connection closed while receiving data') ||
+        message.contains('connection closed');
+  }
+
+  static const _retryableStatuses = {
+    HttpStatus.requestTimeout,
+    HttpStatus.internalServerError,
+    HttpStatus.badGateway,
+    HttpStatus.serviceUnavailable,
+    HttpStatus.gatewayTimeout,
+  };
 
   static Uri _loopbackUri(String value) {
     final uri = Uri.tryParse(value);
@@ -186,6 +345,19 @@ class MediaDownloadTask {
     }
     return value.toInt();
   }
+}
+
+class _ProtocolException extends HttpException {
+  const _ProtocolException(super.message, {super.uri});
+}
+
+class _RetryableChunkException implements Exception {
+  const _RetryableChunkException(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => cause.toString();
 }
 
 String formatMediaDownloadBytes(int bytes) {

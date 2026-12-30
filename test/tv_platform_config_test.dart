@@ -93,7 +93,7 @@ void main() {
     }
     expect(
       File('lib/settings/settings_screen.dart').readAsStringSync(),
-      contains('WebSettingsServer.shared.start'),
+      contains('_webServer.start()'),
     );
   });
 

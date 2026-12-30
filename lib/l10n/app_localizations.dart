@@ -1946,6 +1946,30 @@ abstract class AppLocalizations {
   /// **'No usable LAN address was found, so a phone cannot open this settings page from the QR code.'**
   String get settingsWebQrLoopbackWarning;
 
+  /// No description provided for @settingsWebPairingCodeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairing code'**
+  String get settingsWebPairingCodeLabel;
+
+  /// No description provided for @settingsWebPairingCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter this code in the mobile browser to unlock Settings. A new code is generated for each server start. The page still uses unencrypted HTTP, so use only a trusted LAN.'**
+  String get settingsWebPairingCodeHint;
+
+  /// No description provided for @settingsWebNewCode.
+  ///
+  /// In en, this message translates to:
+  /// **'New code'**
+  String get settingsWebNewCode;
+
+  /// No description provided for @settingsWebPairingLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairing is locked after failed attempts. Generate a new code to unlock browsers.'**
+  String get settingsWebPairingLocked;
+
   /// No description provided for @externalPlayerPreferenceLabel.
   ///
   /// In en, this message translates to:

@@ -59,6 +59,7 @@ class SettingsScreen extends StatefulWidget {
     this.externalPlayersLoader,
     this.searchPreferencesStore,
     this.updateService,
+    this.webServer,
   });
 
   /// Testlerde sahte depo enjekte edebilmek için; null ise gerçek depo kullanılır.
@@ -94,6 +95,9 @@ class SettingsScreen extends StatefulWidget {
   /// Optional update service used by the installed-version section and tests.
   final UpdateService? updateService;
 
+  /// Optional web-settings server injection for pairing UI tests.
+  final WebSettingsServer? webServer;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -118,6 +122,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       widget.searchPreferencesStore ?? SearchPreferencesStore();
   late final UpdateService _updateService =
       widget.updateService ?? UpdateService();
+  late final WebSettingsServer _webServer =
+      widget.webServer ?? WebSettingsServer.shared;
 
   List<ExternalPlayerApp> _externalPlayers = const [];
   bool _loadingExternalPlayers = false;
@@ -1488,22 +1494,29 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _startWebServer() async {
-    await WebSettingsServer.shared.start();
+    await _webServer.start();
     if (!mounted) return;
     setState(() {});
   }
 
   Future<void> _stopWebServer() async {
-    await WebSettingsServer.shared.stop();
+    await _webServer.stop();
     if (!mounted) return;
     setState(() {});
+  }
+
+  Future<void> _refreshWebPairingCode() async {
+    await _webServer.refreshPairingCode();
+    if (mounted) setState(() {});
   }
 
   Widget _buildWebSection(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final foreground = Theme.of(context).colorScheme.onSurface;
-    final url = WebSettingsServer.shared.activeUrl;
-    final error = WebSettingsServer.shared.activeError;
+    final url = _webServer.activeUrl;
+    final error = _webServer.activeError;
+    final pairingCode = _webServer.activePairingCode;
+    final pairingLocked = _webServer.isPairingLocked;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1539,6 +1552,48 @@ class _SettingsScreenState extends State<SettingsScreen>
                   height: 1.4,
                 ),
               ),
+              if (pairingCode != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  l10n.settingsWebPairingCodeLabel,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                SelectableText(
+                  pairingCode,
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: foreground,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 6,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.settingsWebPairingCodeHint,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: foreground.withValues(alpha: 0.45),
+                    height: 1.4,
+                  ),
+                ),
+                if (pairingLocked) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.settingsWebPairingLocked,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _refreshWebPairingCode,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(l10n.settingsWebNewCode),
+                ),
+              ],
               const SizedBox(height: 12),
               if (webSettingsQrPayload(url) == null)
                 Text(
